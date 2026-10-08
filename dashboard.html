@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Screen time</title>
+<style>
+  :root {
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --wash: rgba(11,11,11,0.05);
+    --series: #2a78d6;
+    --series-hover: #5598e7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --ink: #ffffff;
+      --ink-2: #c3c2b7;
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --border: rgba(255,255,255,0.10);
+      --wash: rgba(255,255,255,0.07);
+      --series: #3987e5;
+      --series-hover: #6da7ec;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .sub, .note { color: var(--ink-2); font-size: 13px; }
+  .updated { color: var(--muted); font-size: 12px; }
+
+  .filters { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 20px 0 16px; }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg button {
+    font: inherit; color: var(--ink-2); background: transparent; border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  .seg button:hover { background: var(--wash); }
+  .seg button[aria-pressed="true"] { color: var(--ink); font-weight: 600; border-color: var(--ink-2); }
+  .seg button:focus-visible, .toggle input:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+  .toggle { display: flex; align-items: center; gap: 6px; color: var(--ink-2); cursor: pointer; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  .tile { padding: 14px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 28px; font-weight: 600; margin: 2px 0; }
+  .tile .hint { color: var(--muted); font-size: 12px; }
+
+  .card { padding: 16px; position: relative; }
+  .card h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  #chart { margin-top: 8px; }
+  svg { display: block; width: 100%; overflow: visible; }
+  svg text { fill: var(--muted); font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; }
+  svg text.val { fill: var(--ink); font-weight: 600; }
+  .bar { fill: var(--series); }
+  .col { outline: none; cursor: default; }
+  .hit { fill: transparent; }
+  .col:hover .bar, .col:focus-visible .bar { fill: var(--series-hover); }
+  .col:focus-visible .hit { stroke: var(--muted); }
+
+  #tip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity .08s;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.15); padding: 8px 10px; white-space: nowrap; z-index: 2;
+  }
+  #tip .v { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 15px; }
+  #tip .key { width: 10px; height: 2px; background: var(--series); display: inline-block; }
+  #tip .l, #tip .x { color: var(--ink-2); font-size: 12px; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-2); font-weight: 500; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { margin-top: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Screen time</h1>
+      <div class="sub">Foreground app time, as macOS Screen Time reports it</div>
+    </div>
+    <div class="updated" id="updated"></div>
+  </header>
+
+  <div class="filters">
+    <div class="seg" id="seg" role="group" aria-label="Range">
+      <button data-r="7">7 days</button>
+      <button data-r="14">14 days</button>
+      <button data-r="30">30 days</button>
+      <button data-r="all">All days</button>
+      <button data-r="month">By month</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="tbl"> Table view</label>
+  </div>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card">
+    <h2 id="title"></h2>
+    <div id="chart"></div>
+    <div id="table" hidden></div>
+    <div id="tip" role="tooltip"></div>
+    <p class="note" id="note"></p>
+  </section>
+</main>
+
+<script src="history.js"></script>
+<script>
+const H = window.HISTORY || { days: {}, updated: null };
+const DAY = 86400000, MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
+      WD = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const $ = id => document.getElementById(id);
+const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const parse = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+const hm = s => { const m = Math.floor(s / 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`; };
+const dec = s => (s / 3600).toFixed(2);
+
+const today = new Date(); today.setHours(0, 0, 0, 0);
+const first = Object.keys(H.days).sort()[0];
+const allDays = [];   // every calendar day from first record to today, gaps = 0
+if (first) for (let d = parse(first); d <= today; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1))
+  allDays.push({ k: key(d), d, secs: H.days[key(d)] || 0 });
+
+let range = "7", table = false;
+
+function dayRows(n) {
+  return allDays.slice(-n).map(r => ({
+    label: n <= 14 ? `${WD[r.d.getDay()]} ${r.d.getDate()}` : `${MON[r.d.getMonth()]} ${r.d.getDate()}`,
+    long: `${WD[r.d.getDay()]}, ${r.d.getDate()} ${MON[r.d.getMonth()]} ${r.d.getFullYear()}`,
+    secs: r.secs, active: r.secs > 0 ? 1 : 0,
+  }));
+}
+function monthRows() {
+  const m = new Map();
+  for (const r of allDays) {
+    const k = r.k.slice(0, 7);
+    const o = m.get(k) || { label: `${MON[r.d.getMonth()]} ${r.d.getFullYear()}`, long: `${MON[r.d.getMonth()]} ${r.d.getFullYear()}`, secs: 0, active: 0 };
+    o.secs += r.secs; o.active += r.secs > 0 ? 1 : 0; m.set(k, o);
+  }
+  return [...m.values()];
+}
+
+function niceStep(maxH) {
+  return [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => Math.ceil(maxH / s) <= 5) || 1000;
+}
+
+function drawChart(rows, month) {
+  const box = $("chart"); box.replaceChildren();
+  const W = Math.max(box.clientWidth, 320), Ht = 260, m = { l: 40, r: 16, t: 22, b: 28 };
+  const iw = W - m.l - m.r, ih = Ht - m.t - m.b, n = rows.length;
+  const maxH = Math.max(...rows.map(r => r.secs)) / 3600;
+  const step = niceStep(maxH || 1), yMax = Math.max(step, Math.ceil(maxH / step) * step);
+  const y = h => m.t + ih - (h / yMax) * ih;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${Ht}`, height: Ht, role: "group", "aria-label": $("title").textContent }, box);
+
+  for (let t = 0; t <= yMax + 1e-9; t += step) {
+    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t ? "var(--grid)" : "var(--axis)" }, svg);
+    const tx = el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg); tx.textContent = `${t}h`;
+  }
+
+  const band = iw / n, barW = Math.max(1, Math.min(24, band - 2));
+  const every = Math.ceil(n / Math.max(1, Math.floor(iw / (month ? 90 : 56))));
+  const hi = rows.findIndex(r => r.secs === Math.max(...rows.map(q => q.secs)));
+  const labelled = new Set(rows[n - 1].secs > 0 ? [hi, n - 1] : [hi]);
+  if (hi !== n - 1 && (n - 1 - hi) * band < 56) labelled.delete(n - 1);   // labels would collide: keep the max
+
+  rows.forEach((r, i) => {
+    const cx = m.l + (i + 0.5) * band, x = cx - barW / 2, h = (r.secs / 3600 / yMax) * ih, top = m.t + ih - h;
+    const g = el("g", { class: "col", tabindex: 0, "aria-label": `${r.long}: ${hm(r.secs)}` }, svg);
+    el("rect", { class: "hit", x: m.l + i * band, y: m.t, width: band, height: ih + m.b }, g);
+    if (h >= 1) {
+      const rd = Math.min(4, h, barW / 2);   // 4px rounded data-end, square at baseline
+      el("path", { class: "bar", d: `M${x} ${top + h}V${top + rd}Q${x} ${top} ${x + rd} ${top}H${x + barW - rd}Q${x + barW} ${top} ${x + barW} ${top + rd}V${top + h}Z` }, g);
+    }
+    if ((n - 1 - i) % every === 0) { const t = el("text", { x: cx, y: Ht - 8, "text-anchor": "middle" }, svg); t.textContent = r.label; }
+    if (labelled.has(i) && r.secs > 0) { const t = el("text", { class: "val", x: Math.min(W - m.r - 20, Math.max(m.l + 20, cx)), y: top - 6, "text-anchor": "middle" }, svg); t.textContent = hm(r.secs); }
+    const show = () => tip(r, g, month);
+    g.addEventListener("pointerenter", show); g.addEventListener("focus", show);
+    g.addEventListener("pointerleave", hideTip); g.addEventListener("blur", hideTip);
+  });
+}
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e); return e;
+}
+function div(cls, text) { const d = document.createElement("div"); d.className = cls; d.textContent = text; return d; }
+
+function tip(r, g, month) {
+  const t = $("tip"); t.replaceChildren();
+  const v = div("v", hm(r.secs)); const k = document.createElement("span"); k.className = "key"; v.prepend(k);
+  t.append(v, div("l", r.long));
+  if (month) t.append(div("x", `${r.active} active days · ${hm(r.active ? r.secs / r.active : 0)} avg`));
+  const c = $("tip").parentElement.getBoundingClientRect(), b = g.getBoundingClientRect();
+  t.style.opacity = 1;
+  const left = b.left - c.left + b.width / 2 - t.offsetWidth / 2;
+  t.style.left = Math.max(8, Math.min(c.width - t.offsetWidth - 8, left)) + "px";
+  t.style.top = Math.max(0, b.top - c.top - t.offsetHeight - 4) + "px";
+}
+function hideTip() { $("tip").style.opacity = 0; }
+
+function drawTable(rows, month) {
+  const tb = document.createElement("table");
+  const head = ["", "Hours", "h:mm"].concat(month ? ["Active days", "Avg per active day"] : []);
+  const hr = tb.createTHead().insertRow();
+  head.forEach((h, i) => { const th = document.createElement("th"); th.textContent = i ? h : (month ? "Month" : "Day"); if (i) th.className = "n"; hr.append(th); });
+  const body = tb.createTBody();
+  for (const r of [...rows].reverse()) {
+    const tr = body.insertRow();
+    const cells = [r.long, dec(r.secs), hm(r.secs)].concat(month ? [r.active, hm(r.active ? r.secs / r.active : 0)] : []);
+    cells.forEach((c, i) => { const td = tr.insertCell(); td.textContent = c; if (i) td.className = "n"; });
+  }
+  $("table").replaceChildren(tb);
+}
+
+function tile(label, value, hint) {
+  const t = document.createElement("div"); t.className = "tile";
+  t.append(div("label", label), div("value", value), div("hint", hint)); return t;
+}
+
+function render() {
+  const month = range === "month";
+  const rows = month ? monthRows() : dayRows(range === "all" ? allDays.length : +range);
+  const scope = month ? allDays : allDays.slice(-rows.length);
+  const scopeName = month ? "all days" : range === "all" ? "all days" : `last ${range} days`;
+  $("title").textContent = month ? "Hours per month" : `Hours per day · ${scopeName}`;
+  document.querySelectorAll("#seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
+  $("updated").textContent = H.updated ? `Updated ${new Date(H.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "";
+
+  const empty = !rows.length;
+  const total = scope.reduce((a, r) => a + r.secs, 0), act = scope.filter(r => r.secs > 0);
+  const best = scope.reduce((a, r) => (r.secs > a.secs ? r : a), { secs: 0 });
+  const tdy = allDays.length ? allDays[allDays.length - 1] : { secs: 0 };
+  $("tiles").replaceChildren(
+    tile("Today", hm(tdy.secs), `${WD[today.getDay()]}, ${today.getDate()} ${MON[today.getMonth()]}`),
+    tile("Average per active day", hm(act.length ? total / act.length : 0), `${act.length} active days`),
+    tile("Busiest day", hm(best.secs), best.d ? `${best.d.getDate()} ${MON[best.d.getMonth()]}` : "–"),
+    tile("Total", hm(total), scopeName));
+
+  $("chart").hidden = table || empty; $("table").hidden = !table || empty;
+  if (empty) return void ($("note").textContent = "No data yet.");
+  if (table) drawTable(rows, month); else drawChart(rows, month);
+  hideTip();
+  $("note").textContent = `History starts ${first}. macOS only keeps about 4 weeks of Screen Time data, so older days and full months build up while the menu bar app keeps running.`;
+}
+
+$("seg").addEventListener("click", e => { if (e.target.dataset.r) { range = e.target.dataset.r; render(); } });
+$("tbl").addEventListener("change", e => { table = e.target.checked; render(); });
+new ResizeObserver(() => { if (!table && allDays.length) render(); }).observe($("chart"));
+render();
+</script>
+</body>
+</html>
