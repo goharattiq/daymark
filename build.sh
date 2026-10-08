@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds "Screen Time Bar.app" into ~/Applications.
-# ponytail: ad-hoc signed. Every rebuild changes the signature, which resets its Full Disk Access grant.
+# ponytail: ad-hoc signed. A rebuild changes the signature, which can reset its Full Disk Access grant.
 # Set SIGN_ID to a stable codesigning identity to keep the grant across rebuilds.
 set -e
 cd "$(dirname "$0")"
