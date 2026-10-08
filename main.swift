@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 let daysBack = 7
 let refreshSecs: TimeInterval = 60
@@ -97,12 +98,20 @@ func selfTest() {
     print("ok")
 }
 
-final class Controller: NSObject {
+final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)  // strong ref, or it vanishes
     var days = 3650  // first refresh backfills everything macOS still has; later ones only need the recent week
+    var window: NSWindow?
+    var web: WKWebView?
 
     override init() {
         super.init()
+        let sub = NSMenu(), main = NSMenu(), top = NSMenuItem()  // minimal main menu so ⌘W / ⌘Q work while the window is up
+        sub.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        sub.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        top.submenu = sub
+        main.addItem(top)
+        NSApp.mainMenu = main
         refresh()
         Timer.scheduledTimer(withTimeInterval: refreshSecs, repeats: true) { [weak self] _ in self?.refresh() }
     }
@@ -144,7 +153,30 @@ final class Controller: NSObject {
         let dst = URL(fileURLWithPath: dataDir + "/dashboard.html")  // beside history.js so its relative <script src> works
         try? FileManager.default.removeItem(at: dst)
         try? FileManager.default.copyItem(at: src, to: dst)
-        NSWorkspace.shared.open(dst)
+        if window == nil {
+            let w = WKWebView(frame: .zero), win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 760),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            win.title = "Screen Time"
+            win.contentView = w
+            win.isReleasedWhenClosed = false
+            win.delegate = self
+            win.center()
+            web = w
+            window = win
+        }
+        // ponytail: the page is a snapshot, re-opening reloads it; push live updates into the page if that ever matters
+        if web?.url == dst { web?.reloadFromOrigin() } else { web?.loadFileURL(dst, allowingReadAccessTo: URL(fileURLWithPath: dataDir)) }
+        NSApp.setActivationPolicy(.regular)  // a Dock icon only while the window is open
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
+
+    // launching the app again (Spotlight/Finder) opens the dashboard instead of doing nothing
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openDashboard()
+        return false
     }
 }
 
@@ -155,4 +187,5 @@ if CommandLine.arguments.contains("--test") {
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon
 let controller = Controller()
+app.delegate = controller
 app.run()
