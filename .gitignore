@@ -1,0 +1,6 @@
+.venv/
+run.log
+history.js
+.DS_Store
+# old Python/rumps prototype, superseded by main.swift
+menubar.py
