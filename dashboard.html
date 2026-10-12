@@ -194,14 +194,16 @@ function dayRows(n) {
     secs: r.secs, active: r.secs > 0 ? 1 : 0,
   }));
 }
+// average divisor: active Mon-Fri days only; weekend time still counts in the total (falls back to all active days if only weekends)
+const avgDays = (wk, any) => wk || any;
 function monthRows() {
   const m = new Map();
   for (const r of allDays) {
     const k = r.k.slice(0, 7);
-    const o = m.get(k) || { label: `${MON[r.d.getMonth()]} ${r.d.getFullYear()}`, long: `${MON[r.d.getMonth()]} ${r.d.getFullYear()}`, secs: 0, active: 0 };
-    o.secs += r.secs; o.active += r.secs > 0 ? 1 : 0; m.set(k, o);
+    const o = m.get(k) || { label: `${MON[r.d.getMonth()]} ${r.d.getFullYear()}`, long: `${MON[r.d.getMonth()]} ${r.d.getFullYear()}`, secs: 0, wk: 0, any: 0 };
+    o.secs += r.secs; o.any += r.secs > 0 ? 1 : 0; o.wk += r.secs > 0 && r.d.getDay() % 6 !== 0 ? 1 : 0; m.set(k, o);
   }
-  return [...m.values()];
+  return [...m.values()].map(o => ({ ...o, active: avgDays(o.wk, o.any) }));
 }
 
 // app / hour / focus figures, from the days in scope that carry per-app detail (older days have totals only)
@@ -360,6 +362,7 @@ function render() {
   if (empty) { $("title").textContent = ""; $("note").textContent = "No data yet."; $("chart").hidden = true; return; }
 
   const total = scope.reduce((a, r) => a + r.secs, 0), act = scope.filter(r => r.secs > 0);
+  const actWk = avgDays(act.filter(r => r.d.getDay() % 6 !== 0).length, act.length);
   const ins = insights(scope), nD = ins.withD.length;
   const tdy = allDays[allDays.length - 1];
   const mon = new Date(today); mon.setDate(today.getDate() - ((today.getDay() + 6) % 7));
@@ -371,7 +374,7 @@ function render() {
     tile("Today", hm(tdy.secs), `${Math.round(tdy.secs / GOAL * 100)}% of ${CFG.goalHours}h goal`, meter(tdy.secs / GOAL * 100)),
     tile("This week", hm(week), `${Math.round(week / weekGoal * 100)}% of ${CFG.goalHours * 5}h`, meter(week / weekGoal * 100)),
     tile("Goal streak", `${st} day${st === 1 ? "" : "s"}`, `${hit} of ${wdays.length} weekdays at ${CFG.goalHours}h in range`),
-    tile("Average per active day", hm(act.length ? total / act.length : 0), `${act.length} active days`),
+    tile("Average per active weekday", hm(actWk ? total / actWk : 0), `${actWk} active weekdays · weekends counted in the total`),
     tile("Total", hm(total), scopeName),
     tile("Longest focus block", nD ? hm(ins.best.secs) : "–", nD ? `${sd(ins.best.d)} · gaps under 5 min` : "needs app data"),
     tile("App switches per hour", nD ? (ins.sw / (ins.secs / 3600)).toFixed(1) : "–", nD ? dataHint : "needs app data"),
@@ -385,11 +388,11 @@ function render() {
   $("chart").hidden = table; $("table").hidden = !table;
   $("htable").hidden = !table; $("hchart").hidden = table;
   if (table) {
-    drawTable($("table"), [month ? "Month" : "Day", "Hours", "h:mm"].concat(month ? ["Active days", "Avg per active day"] : []),
+    drawTable($("table"), [month ? "Month" : "Day", "Hours", "h:mm"].concat(month ? ["Active weekdays", "Avg per active weekday"] : []),
       [...rows].reverse().map(r => [r.long, dec(r.secs), hm(r.secs)].concat(month ? [r.active, hm(r.active ? r.secs / r.active : 0)] : [])));
   } else {
     drawChart($("chart"), rows, { div: 3600, suffix: "h", fmt: hm, goal: month ? 0 : CFG.goalHours, month, labelLast: true,
-      extra: month ? r => `${r.active} active days · ${hm(r.active ? r.secs / r.active : 0)} avg` : null });
+      extra: month ? r => `${r.active} active weekdays · ${hm(r.active ? r.secs / r.active : 0)} avg` : null });
   }
 
   drawApps(ins, scopeName);
