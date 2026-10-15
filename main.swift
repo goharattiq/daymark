@@ -38,6 +38,8 @@ struct Config: Codable {
     }
 }
 
+struct Pause: Codable, Equatable { var from: Double, to: Double }  // epoch seconds
+
 struct Store: Codable {
     var updated = ""
     var days: [String: Int] = [:]  // "yyyy-MM-dd" -> seconds. Plain numbers so history from before `detail` existed still works
@@ -45,8 +47,10 @@ struct Store: Codable {
     var names: [String: String] = [:]  // bundle id -> display name
     var config = Config()
     var state: [String: String] = [:]  // "summaryDay"/"goalDay": notified already today
+    var pauses: [Pause] = []  // closed pauses, kept for good: the launch backfill re-reads every day and must trim them again
+    var pausedAt: Double?  // epoch seconds; set while tracking is paused
     init() {}
-    enum CodingKeys: String, CodingKey { case updated, days, detail, names, config, state }
+    enum CodingKeys: String, CodingKey { case updated, days, detail, names, config, state, pauses, pausedAt }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         updated = try c.decodeIfPresent(String.self, forKey: .updated) ?? ""
@@ -55,6 +59,8 @@ struct Store: Codable {
         names = try c.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
         config = try c.decodeIfPresent(Config.self, forKey: .config) ?? Config()
         state = try c.decodeIfPresent([String: String].self, forKey: .state) ?? [:]
+        pauses = try c.decodeIfPresent([Pause].self, forKey: .pauses) ?? []
+        pausedAt = try c.decodeIfPresent(Double.self, forKey: .pausedAt)
     }
 }
 
@@ -122,6 +128,22 @@ func segments(_ rows: [Seg]) -> [Seg] {
     return out
 }
 
+/// Remove paused time from the segments (one segment can split in two). Must run before aggregate/merge: merge only keeps the larger total.
+func cut(_ segs: [Seg], _ pauses: [(Date, Date)]) -> [Seg] {
+    var out = segs
+    for (a, b) in pauses {
+        out = out.flatMap { s -> [Seg] in
+            guard s.start < b, s.end > a else { return [s] }
+            return [s.start < a ? Seg(start: s.start, end: a, app: s.app) : nil, s.end > b ? Seg(start: b, end: s.end, app: s.app) : nil].compactMap { $0 }
+        }
+    }
+    return out
+}
+
+func pausedWithin(_ ps: [(Date, Date)], _ a: Date, _ b: Date) -> TimeInterval {
+    ps.reduce(0) { $0 + max(0, min($1.1, b).timeIntervalSince(max($1.0, a))) }
+}
+
 /// Split at hour boundaries (which includes midnight) -> totals, per-app and per-hour seconds, focus blocks, app switches.
 func aggregate(_ segs: [Seg]) -> (totals: [String: Double], detail: [String: Detail]) {
     var totals: [String: Double] = [:], apps: [String: [String: Double]] = [:], hours: [String: [Double]] = [:]
@@ -181,9 +203,9 @@ func hm(_ secs: Double) -> String {
 func hms(_ secs: Int) -> String { String(format: "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60) }
 
 /// Pace-based finish time: remaining work at today's active rate (first to last activity). nil until ~30 min of data.
-func projectedFinish(secs: Double, goal: Double, span: (Date, Date)?) -> Date? {
+func projectedFinish(secs: Double, goal: Double, span: (Date, Date)?, paused: TimeInterval = 0) -> Date? {
     guard let (a, b) = span, secs >= 1800, secs < goal else { return nil }
-    let rate = min(1, secs / max(1, b.timeIntervalSince(a)))
+    let rate = min(1, secs / max(1, b.timeIntervalSince(a) - paused))  // paused time is not slow work
     return b.addingTimeInterval((goal - secs) / rate)
 }
 
@@ -238,10 +260,28 @@ func selfTest() {
     let legacy = try? JSONDecoder().decode(Store.self, from: Data(#"{"updated":"x","days":{"2026-09-16":25165}}"#.utf8))
     check(legacy?.days["2026-09-16"] == 25165 && legacy?.config.goalHours == 8, "old history.js still loads")
 
+    var ps = Store()
+    ps.pauses = [Pause(from: 100, to: 200)]
+    ps.pausedAt = 300
+    let rt = try? JSONDecoder().decode(Store.self, from: JSONEncoder().encode(ps))
+    check(rt?.pauses == ps.pauses && rt?.pausedAt == 300, "pauses survive save/load")
+    check((try? JSONDecoder().decode(Store.self, from: Data(#"{"days":{}}"#.utf8)))?.pausedAt == nil, "files without pauses still load")
+
     let a = t(1, 9, 0)
     check(projectedFinish(secs: 1000, goal: 28800, span: (a, a.addingTimeInterval(2000))) == nil, "too little data")
     let f = projectedFinish(secs: 3600, goal: 8 * 3600, span: (a, a.addingTimeInterval(7200)))!  // active half the time
     check(f == a.addingTimeInterval(7200 + 14 * 3600), "projection")
+
+    let p = [(t(1, 9, 30), t(1, 10))]  // pause 9:30-10:00 trims A to 9:00-9:30
+    let (ct, cd) = aggregate(cut(segs, p))
+    let c1 = cd["2026-10-01"]!
+    check(ct["2026-10-01"] == 9000, "cut total \(ct)")
+    check(c1.apps == ["A": 1800, "B": 3600, "C": 3600] && c1.hours[9] == 1800 && c1.hours[10] == 3600, "cut per-app/hour \(c1)")
+    check(cut(segs, [(t(1, 8), t(1, 12))]).allSatisfy { $0.start >= t(1, 23) }, "pause swallows whole segments")
+    check(cut(segs, [(t(1, 9, 45), Date.distantFuture)]).isEmpty == false && cut(segs, [(t(1, 9, 45), Date.distantFuture)]).last!.end == t(1, 9, 45), "open pause trims everything after it")
+    check(cut(segs, []).count == segs.count && pausedWithin(p, t(1, 9), t(1, 9, 45)) == 900, "no pause = no change, overlap maths")
+    let fp = projectedFinish(secs: 3600, goal: 8 * 3600, span: (a, a.addingTimeInterval(9000)), paused: 1800)!  // same pace as the 2h/1h case
+    check(fp == a.addingTimeInterval(9000 + 14 * 3600), "pause time excluded from pace")
 
     var b = Block(), fired: [Int] = []
     for i in 0...220 where breakTick(&b, idle: 1, now: a.addingTimeInterval(Double(i) * 30), mins: 50) { fired.append(i * 30 / 60) }
@@ -265,6 +305,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var lastError: String?
     var days = 3650  // first refresh backfills everything macOS still has; later ones only need the recent week
     var todaySpan: (Date, Date)?
+    var todayPaused: TimeInterval = 0  // paused time between today's first and last activity
     var block = Block()
     var notifOK: Bool?  // nil until the permission prompt is answered
     var window: NSWindow?
@@ -302,6 +343,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     }
 
     func tick() {
+        if store.pausedAt != nil { block = Block(); return }  // paused: not working, so no break reminders and a fresh block on resume
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         if breakTick(&block, idle: idle, now: Date(), mins: store.config.breakMins), notifOK == true, let st = block.start {
             notify("Time for a break", "You've been going for \(Int(Date().timeIntervalSince(st) / 60)) minutes. Stand up, stretch, look away for 5.")
@@ -329,8 +371,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
 
     func refresh() {  // ponytail: sqlite3 runs on the main thread, ~100ms; move to a queue if it ever lags the menu
         if let e = loadError { lastError = e; return render() }
+        rollPause()
         do {
-            let segs = segments(try readRows(days: days))
+            let segs = cut(segments(try readRows(days: days)), pauseIntervals())
             let (totals, detail) = aggregate(segs)
             merge(&store, totals: totals, detail: detail)
             for id in Set(detail.values.flatMap { $0.apps.keys }) where store.names[id] == nil {
@@ -339,6 +382,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             }
             let tk = keyFmt.string(from: Date()), today = segs.filter { keyFmt.string(from: $0.start) == tk }
             todaySpan = today.first.map { ($0.start, today.last!.end) }
+            todayPaused = todaySpan.map { pausedWithin(pauseIntervals(), $0.0, $0.1) } ?? 0
             days = daysBack
             alerts()
             try saveStore(store)
@@ -347,6 +391,35 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             lastError = error.localizedDescription
         }
         render()
+    }
+
+    /// Closed pauses plus the open one. Open = until forever (only data that exists gets trimmed).
+    func pauseIntervals() -> [(Date, Date)] {
+        store.pauses.map { (Date(timeIntervalSince1970: $0.from), Date(timeIntervalSince1970: $0.to)) }
+            + (store.pausedAt.map { [(Date(timeIntervalSince1970: $0), Date.distantFuture)] } ?? [])
+    }
+
+    /// A pause only lasts for the day it was started: ends at that day's midnight.
+    func rollPause() {
+        guard let a = store.pausedAt else { return }
+        let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date(timeIntervalSince1970: a)))!
+        if Date() >= end {
+            store.pauses.append(Pause(from: a, to: end.timeIntervalSince1970))
+            store.pausedAt = nil
+        }
+    }
+
+    func setPaused(_ on: Bool) {
+        let now = Date().timeIntervalSince1970
+        if on, store.pausedAt == nil {
+            store.pausedAt = now
+        } else if !on, let a = store.pausedAt {
+            store.pauses.append(Pause(from: a, to: now))
+            store.pausedAt = nil
+            block = Block()
+        }
+        saveRender()  // persist even if the database read below fails
+        refresh()
     }
 
     func saveRender() {
@@ -396,7 +469,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     func render() {
         let now = Date(), tk = keyFmt.string(from: now), cfg = store.config
         let secs = Double(store.days[tk] ?? 0), goal = Double(cfg.goalHours * 3600), d = store.detail[tk]
-        item.button?.title = lastError != nil ? "🖥 ⚠️" : secs >= goal ? "✅ \(hm(secs))" : "🖥 \(hm(secs))/\(cfg.goalHours)h"
+        let paused = store.pausedAt.map { Date(timeIntervalSince1970: $0) }
+        item.button?.title = lastError != nil ? "🖥 ⚠️" : paused != nil ? "⏸ \(hm(secs))/\(cfg.goalHours)h" : secs >= goal ? "✅ \(hm(secs))" : "🖥 \(hm(secs))/\(cfg.goalHours)h"
         var lines: [NSMenuItem] = []
         if let e = lastError {
             // sqlite3 reports a TCC denial as "unable to open database" / "authorization denied"
@@ -405,15 +479,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             if fda { lines.append(mi("Open Full Disk Access settings…") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!) }) }
         }
         lines.append(mi("Today  \(hm(secs)) of \(cfg.goalHours)h  (\(Int(secs / goal * 100))%)"))
-        if secs >= goal {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "h:mm a"
+        let sod = cal.startOfDay(for: now), pausedToday = pausedWithin(pauseIntervals(), sod, now)
+        if let p = paused {
+            lines.append(mi("⏸ Paused since \(fmt.string(from: p)), time is not counted"))
+        } else if secs >= goal {
             lines.append(mi("Goal reached 🎉"))
-        } else if let f = projectedFinish(secs: secs, goal: goal, span: todaySpan) {
-            let fmt = DateFormatter()
-            fmt.dateFormat = "h:mm a"
+        } else if let f = projectedFinish(secs: secs, goal: goal, span: todaySpan, paused: todayPaused) {
             lines.append(mi(cal.isDateInToday(f) ? "On pace to reach \(cfg.goalHours)h around \(fmt.string(from: f))" : "Not on pace to reach \(cfg.goalHours)h today"))
         }
         if let d, d.longest > 0 { lines.append(mi("Longest block \(hm(Double(d.longest)))  ·  \(d.switches) app switches")) }
+        if paused == nil, pausedToday >= 60 { lines.append(mi("Paused today: \(hm(pausedToday)), not counted")) }
         if notifOK == false { lines.append(mi("⚠️ Notifications are off (System Settings → Notifications)")) }
+        lines.append(.separator())
+        lines.append(mi(paused != nil ? "▶ Resume tracking" : "⏸ Pause tracking (for today)") { self.setPaused(paused == nil) })
         lines.append(.separator())
 
         let apps = NSMenuItem(title: "Top apps today", action: nil, keyEquivalent: "")
