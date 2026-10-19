@@ -49,8 +49,9 @@ struct Store: Codable {
     var state: [String: String] = [:]  // "summaryDay"/"goalDay": notified already today
     var pauses: [Pause] = []  // closed pauses, kept for good: the launch backfill re-reads every day and must trim them again
     var pausedAt: Double?  // epoch seconds; set while tracking is paused
+    var leave: [String] = []  // "yyyy-MM-dd" days left out of every figure (still recorded, so un-marking restores them)
     init() {}
-    enum CodingKeys: String, CodingKey { case updated, days, detail, names, config, state, pauses, pausedAt }
+    enum CodingKeys: String, CodingKey { case updated, days, detail, names, config, state, pauses, pausedAt, leave }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         updated = try c.decodeIfPresent(String.self, forKey: .updated) ?? ""
@@ -61,6 +62,7 @@ struct Store: Codable {
         state = try c.decodeIfPresent([String: String].self, forKey: .state) ?? [:]
         pauses = try c.decodeIfPresent([Pause].self, forKey: .pauses) ?? []
         pausedAt = try c.decodeIfPresent(Double.self, forKey: .pausedAt)
+        leave = try c.decodeIfPresent([String].self, forKey: .leave) ?? []
     }
 }
 
@@ -266,6 +268,8 @@ func selfTest() {
     let rt = try? JSONDecoder().decode(Store.self, from: JSONEncoder().encode(ps))
     check(rt?.pauses == ps.pauses && rt?.pausedAt == 300, "pauses survive save/load")
     check((try? JSONDecoder().decode(Store.self, from: Data(#"{"days":{}}"#.utf8)))?.pausedAt == nil, "files without pauses still load")
+    ps.leave = ["2026-10-21"]
+    check((try? JSONDecoder().decode(Store.self, from: JSONEncoder().encode(ps)))?.leave == ["2026-10-21"] && Store().leave.isEmpty, "leave days survive save/load")
 
     let a = t(1, 9, 0)
     check(projectedFinish(secs: 1000, goal: 28800, span: (a, a.addingTimeInterval(2000))) == nil, "too little data")
@@ -343,7 +347,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     }
 
     func tick() {
-        if store.pausedAt != nil { block = Block(); return }  // paused: not working, so no break reminders and a fresh block on resume
+        if store.pausedAt != nil || store.leave.contains(keyFmt.string(from: Date())) { block = Block(); return }  // paused or on leave: not working, so no break reminders and a fresh block on resume
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         if breakTick(&block, idle: idle, now: Date(), mins: store.config.breakMins), notifOK == true, let st = block.start {
             notify("Time for a break", "You've been going for \(Int(Date().timeIntervalSince(st) / 60)) minutes. Stand up, stretch, look away for 5.")
@@ -353,6 +357,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     func alerts() {
         guard notifOK == true else { return }  // not marking as sent while undecided, so the next refresh retries
         let now = Date(), tk = keyFmt.string(from: now), secs = Double(store.days[tk] ?? 0), cfg = store.config
+        guard !store.leave.contains(tk) else { return }
         if secs >= Double(cfg.goalHours * 3600), store.state["goalDay"] != tk {
             store.state["goalDay"] = tk
             notify("Goal reached 🎉", "\(hm(secs)) of screen time today, \(cfg.goalHours)h goal done.")
@@ -422,6 +427,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         refresh()
     }
 
+    func toggleLeave(_ k: String) {
+        if let i = store.leave.firstIndex(of: k) { store.leave.remove(at: i) } else { store.leave.append(k) }
+        store.leave.sort()
+        saveRender()
+    }
+
     func saveRender() {
         if loadError == nil { try? saveStore(store) }
         render()
@@ -469,8 +480,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     func render() {
         let now = Date(), tk = keyFmt.string(from: now), cfg = store.config
         let secs = Double(store.days[tk] ?? 0), goal = Double(cfg.goalHours * 3600), d = store.detail[tk]
-        let paused = store.pausedAt.map { Date(timeIntervalSince1970: $0) }
-        item.button?.title = lastError != nil ? "🖥 ⚠️" : paused != nil ? "⏸ \(hm(secs))/\(cfg.goalHours)h" : secs >= goal ? "✅ \(hm(secs))" : "🖥 \(hm(secs))/\(cfg.goalHours)h"
+        let paused = store.pausedAt.map { Date(timeIntervalSince1970: $0) }, onLeave = store.leave.contains(tk)
+        item.button?.title = lastError != nil ? "🖥 ⚠️" : onLeave ? "🌴 Leave" : paused != nil ? "⏸ \(hm(secs))/\(cfg.goalHours)h" : secs >= goal ? "✅ \(hm(secs))" : "🖥 \(hm(secs))/\(cfg.goalHours)h"
         var lines: [NSMenuItem] = []
         if let e = lastError {
             // sqlite3 reports a TCC denial as "unable to open database" / "authorization denied"
@@ -482,7 +493,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let fmt = DateFormatter()
         fmt.dateFormat = "h:mm a"
         let sod = cal.startOfDay(for: now), pausedToday = pausedWithin(pauseIntervals(), sod, now)
-        if let p = paused {
+        if onLeave {
+            lines.append(mi("🌴 Today is marked as leave, not counted anywhere"))
+        } else if let p = paused {
             lines.append(mi("⏸ Paused since \(fmt.string(from: p)), time is not counted"))
         } else if secs >= goal {
             lines.append(mi("Goal reached 🎉"))
@@ -494,6 +507,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         if notifOK == false { lines.append(mi("⚠️ Notifications are off (System Settings → Notifications)")) }
         lines.append(.separator())
         lines.append(mi(paused != nil ? "▶ Resume tracking" : "⏸ Pause tracking (for today)") { self.setPaused(paused == nil) })
+        let lv = NSMenuItem(title: "🌴 Leave days (left out of stats)", action: nil, keyEquivalent: "")
+        let lvMenu = NSMenu(), lf = DateFormatter()
+        lf.dateFormat = "EEE MMM dd"
+        for i in -7...21 {  // a week back for forgotten ones, three weeks ahead for planned leave
+            let day = cal.date(byAdding: .day, value: i, to: now)!, k = keyFmt.string(from: day)
+            lvMenu.addItem(mi(lf.string(from: day) + (i == 0 ? "  (today)" : ""), checked: store.leave.contains(k)) { self.toggleLeave(k) })
+        }
+        lv.submenu = lvMenu
+        lines.append(lv)
         lines.append(.separator())
 
         let apps = NSMenuItem(title: "Top apps today", action: nil, keyEquivalent: "")
@@ -508,7 +530,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         f.dateFormat = "EEE MMM dd"
         for i in 0..<daysBack {
             let day = cal.date(byAdding: .day, value: -i, to: now)!
-            weekMenu.addItem(mi("\(f.string(from: day))   \(hm(Double(min(store.days[keyFmt.string(from: day)] ?? 0, 86400))))"))
+            let dk = keyFmt.string(from: day)
+            weekMenu.addItem(mi("\(f.string(from: day))   " + (store.leave.contains(dk) ? "🌴 leave" : hm(Double(min(store.days[dk] ?? 0, 86400))))))
         }
         week.submenu = weekMenu
         lines.append(week)
@@ -538,7 +561,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     func exportCSV() {
         func q(_ s: String) -> String { s.contains(where: { ",\"\n".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
         var rows = ["date,hours,hh_mm_ss,top_app,longest_block_min,app_switches"]
-        for k in store.days.keys.sorted() {
+        for k in store.days.keys.sorted() where !store.leave.contains(k) {
             let s = store.days[k]!, d = store.detail[k]
             let top = d?.apps.max { $0.value < $1.value }.map { name($0.key) } ?? ""
             rows.append([k, String(format: "%.2f", Double(s) / 3600), hms(s), q(top), d.map { String($0.longest / 60) } ?? "", d.map { String($0.switches) } ?? ""].joined(separator: ","))

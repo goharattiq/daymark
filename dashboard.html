@@ -167,6 +167,7 @@ const H = window.HISTORY || { days: {}, updated: null };
 const CFG = Object.assign({ goalHours: 8, focus: [], distraction: [] }, H.config || {});
 const NAMES = H.names || {}, DET = H.detail || {};
 const GOAL = CFG.goalHours * 3600;
+const LEAVE = new Set(H.leave || []);   // days the user marked as leave: recorded, but left out of every figure here
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
       WD = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const $ = id => document.getElementById(id);
@@ -183,14 +184,14 @@ const today = new Date(); today.setHours(0, 0, 0, 0);
 const first = Object.keys(H.days).sort()[0];
 const allDays = [];   // every calendar day from first record to today, gaps = 0
 if (first) for (let d = parse(first); d <= today; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1))
-  allDays.push({ k: key(d), d, secs: H.days[key(d)] || 0, det: DET[key(d)] });
+  allDays.push({ k: key(d), d, off: LEAVE.has(key(d)), secs: LEAVE.has(key(d)) ? 0 : H.days[key(d)] || 0, det: LEAVE.has(key(d)) ? undefined : DET[key(d)] });
 
 let range = "7", table = false;
 
 function dayRows(n) {
   return allDays.slice(-n).map(r => ({
     label: n <= 14 ? `${WD[r.d.getDay()]} ${r.d.getDate()}` : `${MON[r.d.getMonth()]} ${r.d.getDate()}`,
-    long: `${WD[r.d.getDay()]}, ${r.d.getDate()} ${MON[r.d.getMonth()]} ${r.d.getFullYear()}`,
+    long: `${WD[r.d.getDay()]}, ${r.d.getDate()} ${MON[r.d.getMonth()]} ${r.d.getFullYear()}${r.off ? " · leave" : ""}`,
     secs: r.secs, active: r.secs > 0 ? 1 : 0,
   }));
 }
@@ -225,6 +226,7 @@ function streak() {
   let n = 0;
   for (let i = allDays.length - 1; i >= 0; i--) {
     const r = allDays[i], wk = r.d.getDay() === 0 || r.d.getDay() === 6;
+    if (r.off) continue;
     if (r.secs >= GOAL) n++;
     else if (!wk && i !== allDays.length - 1) break;
   }
@@ -366,13 +368,13 @@ function render() {
   const ins = insights(scope), nD = ins.withD.length;
   const tdy = allDays[allDays.length - 1];
   const mon = new Date(today); mon.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-  const week = allDays.filter(r => r.d >= mon).reduce((a, r) => a + r.secs, 0), weekGoal = GOAL * 5;
-  const st = streak(), wdays = scope.filter(r => r.d.getDay() % 6 !== 0), hit = wdays.filter(r => r.secs >= GOAL).length;
+  const week = allDays.filter(r => r.d >= mon).reduce((a, r) => a + r.secs, 0), weekLeave = [...LEAVE].filter(k => { const d = parse(k); return d >= mon && d < new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 5); }).length, weekGoal = GOAL * Math.max(1, 5 - weekLeave);
+  const st = streak(), wdays = scope.filter(r => r.d.getDay() % 6 !== 0 && !r.off), hit = wdays.filter(r => r.secs >= GOAL).length;
   const dataHint = `${nD} of ${scope.length} days with app data`;
 
   const tiles = [
-    tile("Today", hm(tdy.secs), `${Math.round(tdy.secs / GOAL * 100)}% of ${CFG.goalHours}h goal`, meter(tdy.secs / GOAL * 100)),
-    tile("This week", hm(week), `${Math.round(week / weekGoal * 100)}% of ${CFG.goalHours * 5}h`, meter(week / weekGoal * 100)),
+    tdy.off ? tile("Today", "Leave", "not counted in any figure") : tile("Today", hm(tdy.secs), `${Math.round(tdy.secs / GOAL * 100)}% of ${CFG.goalHours}h goal`, meter(tdy.secs / GOAL * 100)),
+    tile("This week", hm(week), `${Math.round(week / weekGoal * 100)}% of ${CFG.goalHours * Math.max(1, 5 - weekLeave)}h${weekLeave ? ` · ${weekLeave} leave` : ""}`, meter(week / weekGoal * 100)),
     tile("Goal streak", `${st} day${st === 1 ? "" : "s"}`, `${hit} of ${wdays.length} weekdays at ${CFG.goalHours}h in range`),
     tile("Average per active weekday", hm(actWk ? total / actWk : 0), `${actWk} active weekdays · weekends counted in the total`),
     tile("Total", hm(total), scopeName),
