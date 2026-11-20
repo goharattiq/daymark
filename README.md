@@ -55,7 +55,7 @@ There's no account, no server and no network. Everything stays on your Mac.
 | 🪟 **Glass dashboard** | A native SwiftUI window with a floating sidebar and Liquid Glass cards on macOS 26 and later. It updates live with the menu and follows light and dark mode. |
 | 📈 **Change chips** | Tiles carry a chip comparing the last 7, 14 or 30 full days with the days before them. A chip is green when the change helps and orange when it doesn't, so *more* app switches show orange. |
 | 🎯 **Focus vs distraction** | Tag apps from the menu or the dashboard sidebar. The dashboard shows your focus share and colours the app breakdown by category. |
-| ☕️ **Break reminders** | Based on real keyboard and mouse idle time. A gap of 5 minutes counts as a break. |
+| ☕️ **Break reminders** | Based on real keyboard and mouse idle time. A gap of 5 minutes counts as a break. Each reminder and daily summary has a **Turn off** button on the notification itself. |
 | 🏖️ **Pause & leave days** | Pause tracking for the rest of today, or mark leave days (from a week back to three weeks ahead). Leave days are left out of every figure. |
 | 📤 **CSV export** | One click puts your full history on the Desktop. |
 
@@ -141,13 +141,18 @@ Open it from the menu with **Open Dashboard** (⌘D), or launch Clocked again fr
 | **Pause tracking** | Stops counting until you resume or until midnight |
 | **Leave days** | Switches for a week back to three weeks ahead |
 | **Focus & distraction** | A Focus / Neutral / Distraction picker per app |
-| **Goal · Breaks · Summary** | Pop-up menus for the goal hours, break interval and summary time |
+| **Goal · Breaks · Summary** | Pop-up menus for the goal hours, break interval and summary time, with when each alert fires written underneath |
 | **Export CSV** | Your full history, saved to the Desktop |
+| **Refresh** (⌘R) | Reads Screen Time again now, beside the "Updated" time |
 
 </td></tr>
 </table>
 
-The range picker at the top of each page covers 7, 14 or 30 days, all days, or totals by month. Hover a column for details. Change chips appear on the 7, 14 and 30 day ranges once there's enough history to compare. Today is left out of the comparison until it ends, so a morning doesn't count as a drop.
+**Keyboard:** ⌘1 to ⌘4 switch between Overview, Apps, Activity and History. ⌘R refreshes. VoiceOver reads each chart column, each app with its category, and announces refreshes, pauses and exports.
+
+**When something is wrong**, a banner at the top of every page says what happened and gives the fix as a button, such as **Open Full Disk Access settings**. The sidebar's "Updated" time turns into a "Not updated since" warning while Clocked can't read Screen Time, and a **Notifications are off** row appears under the alert controls when macOS blocks notifications.
+
+The range picker at the top of each page covers 7, 14 or 30 days, all days, or totals by month. Hover a column for details, or use **Show as table** under the chart. Each tile opens the page behind its number. Change chips appear on the 7, 14 and 30 day ranges once there's enough history to compare, and say "better" or "worse" as well as using colour. Today is left out of the comparison until it ends, so a morning doesn't count as a drop.
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 
@@ -238,7 +243,7 @@ swiftc -O main.swift -o /tmp/Clocked
 
 | Symptom | Fix |
 |---|---|
-| ⚠ in the menu bar | Full Disk Access is missing or was reset. Remove Clocked from the list and add it again. |
+| ⚠ in the menu bar | Full Disk Access is missing or was reset. Use **Open Full Disk Access settings** in the menu or the dashboard banner, remove Clocked from the list and add it again. |
 | Access resets after every rebuild | The build is ad-hoc signed, and a new signature can drop the grant. Build with `SIGN_ID` set to a stable codesigning identity. |
 | No break reminders or summary | Allow notifications in System Settings → Notifications → Clocked. Use **Send test notification** in the menu's Break reminder submenu to check. |
 | Today looks a few minutes behind | That's normal. macOS writes Screen Time data with a short delay. |
