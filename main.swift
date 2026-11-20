@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 import UserNotifications
 
-let brandName = "Clocked"
+let brandName = "Daymark"
 let daysBack = 7
 let refreshSecs: TimeInterval = 60
 let tickSecs: TimeInterval = 30
@@ -347,7 +347,9 @@ func ringGlyph(_ frac: Double) -> NSImage {
     return img
 }
 
-/// The app icon: a goal ring with a clock hand on a blue squircle. `margin` keeps the macOS icon grid (artwork 80% of the canvas).
+/// The brand mark, drawn flat: the day's ring with an orange marker at its head, on a blue squircle. The menu header uses it, and build.sh
+/// falls back to it for the app icon when Xcode's actool isn't there to compile the layered AppIcon.icon (same geometry, keep them in step).
+/// `margin` keeps the macOS icon grid (artwork 80% of the canvas).
 func appIcon(_ side: CGFloat, margin: Bool = true) -> NSImage {
     NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
         let body = margin ? r.insetBy(dx: side * 0.1, dy: side * 0.1) : r, w = body.width
@@ -359,30 +361,26 @@ func appIcon(_ side: CGFloat, margin: Bool = true) -> NSImage {
             sh.shadowBlurRadius = w * 0.03
             sh.shadowOffset = NSSize(width: 0, height: -w * 0.012)
             sh.set()
-            rgb(0x1d4fa8).setFill()
+            rgb(0x2940db).setFill()
             shape.fill()
             NSGraphicsContext.restoreGraphicsState()
         }
-        NSGradient(starting: rgb(0x4d9cf6), ending: rgb(0x1d4fa8))!.draw(in: shape, angle: -90)
-        let c = NSPoint(x: body.midX, y: body.midY), rad = w * 0.29, lw = w * 0.095
+        NSGradient(starting: rgb(0x599eff), ending: rgb(0x2940db))!.draw(in: shape, angle: -90)
+        let c = NSPoint(x: body.midX, y: body.midY), rad = w * 0.238, lw = w * 0.1
+        let head: CGFloat = 90 - 292  // the arc runs 292° clockwise from 12 o'clock
         let track = NSBezierPath(ovalIn: NSRect(x: c.x - rad, y: c.y - rad, width: rad * 2, height: rad * 2))
         track.lineWidth = lw
-        NSColor.white.withAlphaComponent(0.25).setStroke()
+        NSColor.white.withAlphaComponent(0.22).setStroke()
         track.stroke()
         let arc = NSBezierPath()
-        arc.appendArc(withCenter: c, radius: rad, startAngle: 90, endAngle: -180, clockwise: true)
+        arc.appendArc(withCenter: c, radius: rad, startAngle: 90, endAngle: head, clockwise: true)
         arc.lineWidth = lw
         arc.lineCapStyle = .round
         NSColor.white.setStroke()
         arc.stroke()
-        let hand = NSBezierPath()
-        hand.move(to: c)
-        hand.line(to: NSPoint(x: c.x + rad * 0.4, y: c.y + rad * 0.4))
-        hand.lineWidth = lw * 0.7
-        hand.lineCapStyle = .round
-        hand.stroke()
-        NSColor.white.setFill()
-        NSBezierPath(ovalIn: NSRect(x: c.x - lw * 0.6, y: c.y - lw * 0.6, width: lw * 1.2, height: lw * 1.2)).fill()
+        let a = head * .pi / 180, k = w * 0.082
+        let mark = NSBezierPath(ovalIn: NSRect(x: c.x + rad * cos(a) - k, y: c.y + rad * sin(a) - k, width: k * 2, height: k * 2))
+        NSGradient(starting: rgb(0xffb14d), ending: rgb(0xff7d1f))!.draw(in: mark, angle: -90)
         return true
     }
 }
