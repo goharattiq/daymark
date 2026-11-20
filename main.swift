@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
-let brandName = "Clocked"
+let brandName = "Daymark"
 let daysBack = 7
 let refreshSecs: TimeInterval = 60
 let tickSecs: TimeInterval = 30
@@ -543,7 +543,9 @@ func ringGlyph(_ frac: Double) -> NSImage {
     return img
 }
 
-/// The app icon: a goal ring with a clock hand on a blue squircle. `margin` keeps the macOS icon grid (artwork 80% of the canvas).
+/// The brand mark, drawn flat: the day's ring with an orange marker at its head, on a blue squircle. The menu header uses it, and build.sh
+/// falls back to it for the app icon when Xcode's actool isn't there to compile the layered AppIcon.icon (same geometry, keep them in step).
+/// `margin` keeps the macOS icon grid (artwork 80% of the canvas).
 func appIcon(_ side: CGFloat, margin: Bool = true) -> NSImage {
     NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
         let body = margin ? r.insetBy(dx: side * 0.1, dy: side * 0.1) : r, w = body.width
@@ -555,30 +557,26 @@ func appIcon(_ side: CGFloat, margin: Bool = true) -> NSImage {
             sh.shadowBlurRadius = w * 0.03
             sh.shadowOffset = NSSize(width: 0, height: -w * 0.012)
             sh.set()
-            rgb(0x1d4fa8).setFill()
+            rgb(0x2940db).setFill()
             shape.fill()
             NSGraphicsContext.restoreGraphicsState()
         }
-        NSGradient(starting: rgb(0x4d9cf6), ending: rgb(0x1d4fa8))!.draw(in: shape, angle: -90)
-        let c = NSPoint(x: body.midX, y: body.midY), rad = w * 0.29, lw = w * 0.095
+        NSGradient(starting: rgb(0x599eff), ending: rgb(0x2940db))!.draw(in: shape, angle: -90)
+        let c = NSPoint(x: body.midX, y: body.midY), rad = w * 0.238, lw = w * 0.1
+        let head: CGFloat = 90 - 292  // the arc runs 292° clockwise from 12 o'clock
         let track = NSBezierPath(ovalIn: NSRect(x: c.x - rad, y: c.y - rad, width: rad * 2, height: rad * 2))
         track.lineWidth = lw
-        NSColor.white.withAlphaComponent(0.25).setStroke()
+        NSColor.white.withAlphaComponent(0.22).setStroke()
         track.stroke()
         let arc = NSBezierPath()
-        arc.appendArc(withCenter: c, radius: rad, startAngle: 90, endAngle: -180, clockwise: true)
+        arc.appendArc(withCenter: c, radius: rad, startAngle: 90, endAngle: head, clockwise: true)
         arc.lineWidth = lw
         arc.lineCapStyle = .round
         NSColor.white.setStroke()
         arc.stroke()
-        let hand = NSBezierPath()
-        hand.move(to: c)
-        hand.line(to: NSPoint(x: c.x + rad * 0.4, y: c.y + rad * 0.4))
-        hand.lineWidth = lw * 0.7
-        hand.lineCapStyle = .round
-        hand.stroke()
-        NSColor.white.setFill()
-        NSBezierPath(ovalIn: NSRect(x: c.x - lw * 0.6, y: c.y - lw * 0.6, width: lw * 1.2, height: lw * 1.2)).fill()
+        let a = head * .pi / 180, k = w * 0.082
+        let mark = NSBezierPath(ovalIn: NSRect(x: c.x + rad * cos(a) - k, y: c.y + rad * sin(a) - k, width: k * 2, height: k * 2))
+        NSGradient(starting: rgb(0xffb14d), ending: rgb(0xff7d1f))!.draw(in: mark, angle: -90)
         return true
     }
 }
@@ -1297,7 +1295,7 @@ struct Sidebar: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .keyboardShortcut("r")
-                    .help("Read Screen Time again now (⌘R). Clocked also does this every minute.")
+                    .help("Read Screen Time again now (⌘R). \(brandName) also does this every minute.")
             }
             .padding(.horizontal, 8).padding(.top, 40).padding(.bottom, 14)  // top clears the traffic lights, which sit on the sidebar
 
@@ -1517,15 +1515,15 @@ struct DashboardView: View {
     func noData() -> some View {
         let blocked = model.issue?.stale == true
         return emptyState("hourglass", "No workday recorded yet",
-                          blocked ? "Your hours, apps and history appear here once Clocked can read Screen Time."
-                                  : "Your hours, apps and history appear here within a minute of Clocked reading Screen Time.",
+                          blocked ? "Your hours, apps and history appear here once \(brandName) can read Screen Time."
+                                  : "Your hours, apps and history appear here within a minute of \(brandName) reading Screen Time.",
                           action: blocked ? nil : ("Refresh now", model.refresh))
     }
 
     /// A range with totals but no per-app or per-hour detail: say which range, why, and offer the widest one.
     func noDetail(_ x: DashData, _ symbol: String, _ what: String) -> some View {
         emptyState(symbol, range.days != nil ? "No \(what) in the \(x.scopeName)" : "No \(what) yet",
-                   "Clocked keeps per-app and per-hour time from the day it first ran. Days before that only have a total.",
+                   "\(brandName) keeps per-app and per-hour time from the day it first ran. Days before that only have a total.",
                    action: range.days != nil ? ("Show all days", { range = .all }) : nil)
     }
 
@@ -1721,7 +1719,7 @@ struct DashboardView: View {
         let cat = { (id: String) in s.config.focus.contains(id) ? "focus" : s.config.distraction.contains(id) ? "distraction" : "neutral" }
         return card("Your apps", "most used first") {
             if recent.apps.isEmpty {
-                emptyState("scope", "No apps to tag yet", "The apps you use show up here, most used first, once Clocked has recorded a day of per-app time.")
+                emptyState("scope", "No apps to tag yet", "The apps you use show up here, most used first, once \(brandName) has recorded a day of per-app time.")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(recent.apps.prefix(30))) { a in
@@ -1986,18 +1984,18 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     /// What is wrong right now, in words, with its fix. nil when everything works.
     func issue() -> Issue? {
         if loadError != nil {
-            return Issue(title: "Clocked can't open its history",
-                         detail: "\((histPath as NSString).abbreviatingWithTildeInPath) can't be read, so Clocked won't save over it and lose your days. Move the file somewhere else and reopen Clocked to start a new history.",
+            return Issue(title: "\(brandName) can't open its history",
+                         detail: "\((histPath as NSString).abbreviatingWithTildeInPath) can't be read, so \(brandName) won't save over it and lose your days. Move the file somewhere else and reopen \(brandName) to start a new history.",
                          fix: .showHistory)
         }
         guard let e = lastError else { return nil }
         switch fixFor(e) {
         case .fullDiskAccess:
-            return Issue(title: "Clocked can't read Screen Time",
-                         detail: "macOS only shares Screen Time with apps that have Full Disk Access. Add Clocked under Privacy & Security → Full Disk Access. Until then the figures here stay as they were.",
+            return Issue(title: "\(brandName) can't read Screen Time",
+                         detail: "macOS only shares Screen Time with apps that have Full Disk Access. Add \(brandName) under Privacy & Security → Full Disk Access. Until then the figures here stay as they were.",
                          fix: .fullDiskAccess)
         case .export: return Issue(title: "The CSV wasn't saved", detail: sentence(e), fix: .export)
-        default: return Issue(title: "Clocked couldn't update", detail: sentence(e) + " It tries again every minute.", fix: .retry)
+        default: return Issue(title: "\(brandName) couldn't update", detail: sentence(e) + " It tries again every minute.", fix: .retry)
         }
     }
 

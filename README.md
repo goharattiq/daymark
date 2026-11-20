@@ -1,10 +1,10 @@
-<!-- ░▒▓█ CLOCKED — macOS Screen Time workday tracker █▓▒░ -->
+<!-- ░▒▓█ DAYMARK — macOS Screen Time workday tracker █▓▒░ -->
 
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:4D9CF6,50:2A78D6,100:1D4FA8&height=220&section=header&text=Clocked&fontSize=60&fontColor=ffffff&fontAlignY=36&desc=Your%20workday%2C%20measured%20by%20macOS%20Screen%20Time&descAlignY=58&descSize=18&animation=fadeIn" width="100%" alt="Clocked" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:4D9CF6,50:2A78D6,100:1D4FA8&height=220&section=header&text=Daymark&fontSize=60&fontColor=ffffff&fontAlignY=36&desc=Your%20workday%2C%20measured%20by%20macOS%20Screen%20Time&descAlignY=58&descSize=18&animation=fadeIn" width="100%" alt="Daymark" />
 
-<img src="docs/icon.png" width="96" alt="Clocked app icon" />
+<img src="docs/icon.png" width="96" alt="Daymark app icon" />
 
 <a href="https://git.io/typing-svg">
   <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=20&duration=3000&pause=800&color=2A78D6&center=true&vCenter=true&width=720&lines=%E2%8F%B1%EF%B8%8F+A+goal+ring+that+fills+in+your+menu+bar;%F0%9F%AA%9F+A+Liquid+Glass+dashboard+with+a+sidebar;%F0%9F%94%92+No+account%2C+no+network%3A+it+stays+on+your+Mac" alt="Typing tagline" />
@@ -33,7 +33,7 @@
 
 ## 📡 Transmission
 
-> **Clocked** reads the foreground app time that macOS already records for Screen Time and turns it into a
+> **Daymark** reads the foreground app time that macOS already records for Screen Time and turns it into a
 > **workday tracker**: today against your daily goal in the menu bar, and a glass dashboard with your daily and
 > monthly history.
 
@@ -41,7 +41,7 @@ There's no account, no server and no network. Everything stays on your Mac.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
-  <img alt="The Clocked dashboard: a glass sidebar with pages and controls, today's progress ring, this week against the goal, metric tiles with change chips, and hours per day with a goal line" src="docs/dashboard-light.png">
+  <img alt="The Daymark dashboard: a glass sidebar with pages and controls, today's progress ring, this week against the goal, metric tiles with change chips, and hours per day with a goal line" src="docs/dashboard-light.png">
 </picture>
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
@@ -67,7 +67,7 @@ There's no account, no server and no network. Everything stays on your Mac.
 flowchart LR
     KDB[("🗄️ knowledgeC.db<br/>/app/usage")] -->|sqlite3 · read-only| PIPE
 
-    subgraph APP["⏱️ Clocked — one Swift binary"]
+    subgraph APP["⏱️ Daymark — one Swift binary"]
         PIPE["🧮 Pipeline<br/>clip overlaps · cut pauses<br/>split by hour"]
         STORE[("💾 history.js<br/>daily totals + detail")]
         CTRL["🎛️ Controller<br/>refresh every 60 s"]
@@ -89,20 +89,20 @@ flowchart LR
 
 ## 🚀 Ignition Sequence
 
-**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`)
+**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon
 
 ```bash
-# 1 ── Build: runs the self-check, bundles ~/Applications/Clocked.app, quits any running copy
+# 1 ── Build: runs the self-check, bundles ~/Applications/Daymark.app, quits any running copy
 sh build.sh
 
 # 2 ── Launch
-open ~/Applications/Clocked.app
+open ~/Applications/Daymark.app
 ```
 
 Then grant access and, optionally, open it at login:
 
-1. 🔐 **Full Disk Access.** Go to System Settings → Privacy & Security → Full Disk Access and add Clocked. macOS keeps Screen Time data in `knowledgeC.db`, which apps can only read with this permission. Until you grant it, the menu bar shows ⚠.
-2. 🔁 **Open at login.** Go to System Settings → General → Login Items and add Clocked.
+1. 🔐 **Full Disk Access.** Go to System Settings → Privacy & Security → Full Disk Access and add Daymark. macOS keeps Screen Time data in `knowledgeC.db`, which apps can only read with this permission. Until you grant it, the menu bar shows ⚠.
+2. 🔁 **Open at login.** Go to System Settings → General → Login Items and add Daymark.
 
 <div align="center">
 
@@ -114,7 +114,7 @@ Then grant access and, optionally, open it at login:
 
 ## 🪟 The Dashboard
 
-Open it from the menu with **Open Dashboard** (⌘D), or launch Clocked again from Spotlight or Finder. A floating glass sidebar holds the pages and the same controls as the menu bar menu, so you can work from either.
+Open it from the menu with **Open Dashboard** (⌘D), or launch Daymark again from Spotlight or Finder. A floating glass sidebar holds the pages and the same controls as the menu bar menu, so you can work from either.
 
 <picture>
   <img alt="The Apps page in dark mode: the sidebar on the left, the focus balance bar, and time per app coloured by focus and distraction" src="docs/dashboard-apps-dark.png">
@@ -150,7 +150,7 @@ Open it from the menu with **Open Dashboard** (⌘D), or launch Clocked again fr
 
 **Keyboard:** ⌘1 to ⌘4 switch between Overview, Apps, Activity and History. ⌘R refreshes. VoiceOver reads each chart column, each app with its category, and announces refreshes, pauses and exports.
 
-**When something is wrong**, a banner at the top of every page says what happened and gives the fix as a button, such as **Open Full Disk Access settings**. The sidebar's "Updated" time turns into a "Not updated since" warning while Clocked can't read Screen Time, and a **Notifications are off** row appears under the alert controls when macOS blocks notifications.
+**When something is wrong**, a banner at the top of every page says what happened and gives the fix as a button, such as **Open Full Disk Access settings**. The sidebar's "Updated" time turns into a "Not updated since" warning while Daymark can't read Screen Time, and a **Notifications are off** row appears under the alert controls when macOS blocks notifications.
 
 The range picker at the top of each page covers 7, 14 or 30 days, all days, or totals by month. Hover a column for details, or use **Show as table** under the chart. Each tile opens the page behind its number. Change chips appear on the 7, 14 and 30 day ranges once there's enough history to compare, and say "better" or "worse" as well as using colour. Today is left out of the comparison until it ends, so a morning doesn't count as a drop.
 
@@ -164,7 +164,7 @@ The range picker at the top of each page covers 7, 14 or 30 days, all days, or t
 **⚙️ Build & Run**
 ```bash
 sh build.sh
-open ~/Applications/Clocked.app
+open ~/Applications/Daymark.app
 ```
 
 </td><td>
@@ -179,8 +179,8 @@ SIGN_ID="Apple Development: …" sh build.sh
 
 **🧪 Self-check only**
 ```bash
-swiftc -O main.swift -o /tmp/Clocked
-/tmp/Clocked --test   # prints "ok"
+swiftc -O main.swift -o /tmp/Daymark
+/tmp/Daymark --test   # prints "ok"
 ```
 
 </td></tr>
@@ -202,7 +202,7 @@ swiftc -O main.swift -o /tmp/Clocked
 | **Data** | the system `sqlite3`, read-only, on `knowledgeC.db` · JSON in `history.js` |
 | **Breaks** | `CGEventSource` input idle time, checked every 30 s |
 | **Alerts** | `UserNotifications`: break, goal reached, daily summary |
-| **Build** | `swiftc` · `iconutil` · `codesign` (ad-hoc, or `SIGN_ID`) |
+| **Build** | `swiftc` · `actool` for the layered icon (`iconutil` without Xcode) · `codesign` (ad-hoc, or `SIGN_ID`) |
 | **Quality** | a built-in `--test` self-check that runs before every build |
 
 </div>
@@ -217,7 +217,7 @@ swiftc -O main.swift -o /tmp/Clocked
 | Topic | Detail |
 |-------|--------|
 | **Source** | `/app/usage` in `~/Library/Application Support/Knowledge/knowledgeC.db`. Overlapping records are clipped, so the per-app, per-hour and daily figures all add up to the same total. |
-| **History** | macOS only keeps about 4 weeks of Screen Time data, so Clocked saves daily totals and per-app detail to `~/Library/Application Support/Screen Time Bar/history.js`. Months of history build up while it runs. |
+| **History** | macOS only keeps about 4 weeks of Screen Time data, so Daymark saves daily totals and per-app detail to `~/Library/Application Support/Screen Time Bar/history.js`. Months of history build up while it runs. |
 | **Lag** | macOS writes usage a few minutes late, so totals can trail real time slightly. Break reminders use live input idle time instead, so they aren't affected. |
 | **Pause** | Pausing removes the paused time from today's totals from that moment on. The pause ends by itself at midnight, and it can't remove time that has already been counted. |
 | **Leave days** | Left out of the dashboard figures, streak, weekly target, notifications and CSV. The usage is still recorded, so un-marking a day brings it back. |
@@ -243,20 +243,20 @@ swiftc -O main.swift -o /tmp/Clocked
 
 | Symptom | Fix |
 |---|---|
-| ⚠ in the menu bar | Full Disk Access is missing or was reset. Use **Open Full Disk Access settings** in the menu or the dashboard banner, remove Clocked from the list and add it again. |
+| ⚠ in the menu bar | Full Disk Access is missing or was reset. Use **Open Full Disk Access settings** in the menu or the dashboard banner, remove Daymark from the list and add it again. |
 | Access resets after every rebuild | The build is ad-hoc signed, and a new signature can drop the grant. Build with `SIGN_ID` set to a stable codesigning identity. |
-| No break reminders or summary | Allow notifications in System Settings → Notifications → Clocked. Use **Send test notification** in the menu's Break reminder submenu to check. |
+| No break reminders or summary | Allow notifications in System Settings → Notifications → Daymark. Use **Send test notification** in the menu's Break reminder submenu to check. |
 | Today looks a few minutes behind | That's normal. macOS writes Screen Time data with a short delay. |
 
 <details>
-<summary><b>▶ Upgrading from Screen Time Bar</b></summary>
+<summary><b>▶ Upgrading from Clocked or Screen Time Bar</b></summary>
 
-The app was renamed to Clocked.
+The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 
-- `build.sh` removes the old `Screen Time Bar.app`.
-- Your history carries over, because the data folder keeps its old name.
+- `build.sh` removes the old `Clocked.app` and `Screen Time Bar.app`.
+- Your history carries over, because the data folder keeps its first name.
 - The app is at a new path, so grant Full Disk Access again and remove the old entry from the list.
-- If Screen Time Bar opened at login, add Clocked to Login Items.
+- If the old app opened at login, add Daymark to Login Items.
 
 </details>
 
@@ -267,7 +267,8 @@ The app was renamed to Clocked.
 | File | Role |
 |---|---|
 | `main.swift` | The whole app: the Screen Time reader, the history store, the menu bar item and menu, and the SwiftUI dashboard. Also holds the `--test` self-check. |
-| `build.sh` | Compiles, runs the self-check, generates the icon, and bundles and signs `Clocked.app`. |
+| `build.sh` | Compiles, runs the self-check, compiles the icon, and bundles and signs `Daymark.app`. |
+| `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `main.swift` draws, so keep the two in step. |
 | `docs/` | README images. |
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:1D4FA8,50:2A78D6,100:4D9CF6&height=140&section=footer&text=Clock%20out%20on%20time%20%E2%8F%B1%EF%B8%8F&fontSize=26&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer" />

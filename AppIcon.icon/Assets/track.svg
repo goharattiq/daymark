@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- the whole day: a faint ring, radius 244, 104 thick -->
+  <path fill="#fff" fill-rule="evenodd" d="M216 512a296 296 0 1 0 592 0a296 296 0 1 0 -592 0ZM320 512a192 192 0 1 1 384 0a192 192 0 1 1 -384 0Z"/>
+</svg>
