@@ -1,27 +1,275 @@
-# Daymark
+<!-- ░▒▓█ DAYMARK — macOS Screen Time workday tracker █▓▒░ -->
 
-macOS menu bar app that turns macOS Screen Time into a workday tracker: today's foreground app time against your daily goal, and a dashboard with daily and monthly history.
+<div align="center">
 
-**Menu bar:** a ring that fills toward your daily goal, plus today's time. The menu opens on a summary card: today vs the goal with a projected finish time, the last 7 days, your top apps and today's longest focus block. Below the card are the controls: Pause/Resume for today, Leave days, marking apps as Focus or Distraction, the daily goal, break reminders, a daily summary notification, CSV export and the dashboard.
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:4D9CF6,50:2A78D6,100:1D4FA8&height=220&section=header&text=Daymark&fontSize=60&fontColor=ffffff&fontAlignY=36&desc=Your%20workday%2C%20measured%20by%20macOS%20Screen%20Time&descAlignY=58&descSize=18&animation=fadeIn" width="100%" alt="Daymark" />
 
-**Dashboard:** today and this week against your goal, hours per day or month with a goal line, streak and average tiles, where the time went by app, average activity by hour of day, longest focus block and app switches per hour. It follows the system light or dark appearance.
+<img src="docs/icon.png" width="96" alt="Daymark app icon" />
 
-Break reminders use real keyboard and mouse idle time, because macOS writes app usage to `knowledgeC.db` a few minutes late. A gap of 5 minutes counts as a break.
+<a href="https://git.io/typing-svg">
+  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=20&duration=3000&pause=800&color=2A78D6&center=true&vCenter=true&width=720&lines=%E2%8F%B1%EF%B8%8F+A+goal+ring+that+fills+in+your+menu+bar;%F0%9F%AA%9F+A+Liquid+Glass+dashboard+with+a+sidebar;%F0%9F%94%92+No+account%2C+no+network%3A+it+stays+on+your+Mac" alt="Typing tagline" />
+</a>
 
-Pause tracking (menu) removes the paused time from today's totals from that moment on, and it ends by itself at midnight. It can't be applied to time that has already been counted.
+<br/>
 
-Leave days (menu, a week back to three weeks ahead) are left out of the dashboard figures, streak, weekly target, notifications and CSV. The usage is still recorded, so un-marking a day brings it back.
+<!-- ── CORE STACK ─────────────────────────────────────────── -->
+<p>
+<img src="https://img.shields.io/badge/macOS-12%2B-000000?style=for-the-badge&logo=apple&logoColor=white" />
+<img src="https://img.shields.io/badge/Swift-5.7%2B-F05138?style=for-the-badge&logo=swift&logoColor=white" />
+<img src="https://img.shields.io/badge/SwiftUI-dashboard-0A84FF?style=for-the-badge&logo=swift&logoColor=white" />
+<img src="https://img.shields.io/badge/AppKit-menu_bar-5E5CE6?style=for-the-badge&logo=apple&logoColor=white" />
+</p>
+<p>
+<img src="https://img.shields.io/badge/Liquid_Glass-macOS_26%2B-5AC8FA?style=flat-square" />
+<img src="https://img.shields.io/badge/dependencies-none-2EA44F?style=flat-square" />
+<img src="https://img.shields.io/badge/data-stays_on_your_Mac-555555?style=flat-square" />
+<img src="https://img.shields.io/badge/self--check-built_in-0CA30C?style=flat-square" />
+<img src="https://img.shields.io/badge/light_%26_dark-supported-1A1A19?style=flat-square" />
+</p>
 
-```sh
-sh build.sh   # builds ~/Applications/Daymark.app, runs the self-check first, quits any running copy
+</div>
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.png" width="100%" alt="divider" />
+
+## 📡 Transmission
+
+> **Daymark** reads the foreground app time that macOS already records for Screen Time and turns it into a
+> **workday tracker**: today against your daily goal in the menu bar, and a glass dashboard with your daily and
+> monthly history.
+
+There's no account, no server and no network. Everything stays on your Mac.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
+  <img alt="The Daymark dashboard: a glass sidebar with pages and controls, today's progress ring, this week against the goal, metric tiles with change chips, and hours per day with a goal line" src="docs/dashboard-light.png">
+</picture>
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## ✨ Highlights
+
+| | |
+|---|---|
+| ⏱️ **Menu bar ring** | Fills toward your daily goal, next to today's time. Changes to a check mark when the goal is reached, and to a pause or leave symbol while tracking is off. |
+| 📋 **Summary card** | The menu opens on today against the goal with a projected finish time, the last 7 days, your top apps and today's longest focus block. |
+| 🪟 **Glass dashboard** | A native SwiftUI window with a floating sidebar and Liquid Glass cards on macOS 26 and later. It updates live with the menu and follows light and dark mode. |
+| 📈 **Change chips** | Tiles carry a chip comparing the last 7, 14 or 30 full days with the days before them. A chip is green when the change helps and orange when it doesn't, so *more* app switches show orange. |
+| 🎯 **Focus vs distraction** | Tag apps from the menu or the dashboard sidebar. The dashboard shows your focus share and colours the app breakdown by category. |
+| ☕️ **Break reminders** | Based on real keyboard and mouse idle time. A gap of 5 minutes counts as a break. |
+| 🏖️ **Pause & leave days** | Pause tracking for the rest of today, or mark leave days (from a week back to three weeks ahead). Leave days are left out of every figure. |
+| 📤 **CSV export** | One click puts your full history on the Desktop. |
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🛰️ System Architecture
+
+```mermaid
+flowchart LR
+    KDB[("🗄️ knowledgeC.db<br/>/app/usage")] -->|sqlite3 · read-only| PIPE
+
+    subgraph APP["⏱️ Daymark — one Swift binary"]
+        PIPE["🧮 Pipeline<br/>clip overlaps · cut pauses<br/>split by hour"]
+        STORE[("💾 history.js<br/>daily totals + detail")]
+        CTRL["🎛️ Controller<br/>refresh every 60 s"]
+        IDLE["⌨️ Idle timer<br/>every 30 s"]
+    end
+
+    PIPE -->|merge · totals only grow| STORE
+    STORE --> CTRL
+    CTRL --> BAR["🔵 Menu bar ring"]
+    CTRL --> MENU["📋 Menu + summary card"]
+    CTRL -->|live| DASH["🪟 Dashboard window<br/>sidebar · pages · controls"]
+    DASH -.->|same actions as the menu| CTRL
+    IDLE --> NOTE["🔔 Break · goal · summary<br/>notifications"]
+    CTRL --> NOTE
+    CTRL --> CSV["📤 CSV on the Desktop"]
+```
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🚀 Ignition Sequence
+
+**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon
+
+```bash
+# 1 ── Build: runs the self-check, bundles ~/Applications/Daymark.app, quits any running copy
+sh build.sh
+
+# 2 ── Launch
 open ~/Applications/Daymark.app
 ```
 
-1. Grant the app **Full Disk Access** (System Settings → Privacy & Security), because macOS keeps the data in `knowledgeC.db`. Until then the menu bar shows a ⚠ symbol.
-2. macOS only keeps about 4 weeks of data, so the app saves daily totals to `~/Library/Application Support/Screen Time Bar/history.js`. Monthly history builds up while it runs.
+Then grant access and, optionally, open it at login:
 
-**App icon:** `AppIcon.icon` is a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later installed, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. With only the Command Line Tools the build falls back to a flat icon that `main.swift` draws itself. To change the icon, open `AppIcon.icon` in Icon Composer (Xcode → Open Developer Tool) and keep `appIcon` in `main.swift` and the logo in `dashboard.html` in step.
+1. 🔐 **Full Disk Access.** Go to System Settings → Privacy & Security → Full Disk Access and add Daymark. macOS keeps Screen Time data in `knowledgeC.db`, which apps can only read with this permission. Until you grant it, the menu bar shows ⚠.
+2. 🔁 **Open at login.** Go to System Settings → General → Login Items and add Daymark.
 
-**Upgrading from Clocked or Screen Time Bar:** the app is now called Daymark. `build.sh` removes the old `Clocked.app` and `Screen Time Bar.app`, and your history carries over, because the data folder keeps its first name. The new app is at a new path, so grant Full Disk Access once more (remove the old entry from the list). If the old app opened at login, add Daymark in System Settings → General → Login Items.
+<div align="center">
 
-The build is ad-hoc signed, so a rebuild can reset the Full Disk Access grant (remove and re-add the app if the menu bar shows ⚠). Set `SIGN_ID` to a stable codesigning identity to avoid that.
+**⏱️ Ring in the menu bar → click it for the summary · ⌘D for the dashboard**
+
+</div>
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🪟 The Dashboard
+
+Open it from the menu with **Open Dashboard** (⌘D), or launch Daymark again from Spotlight or Finder. A floating glass sidebar holds the pages and the same controls as the menu bar menu, so you can work from either.
+
+<picture>
+  <img alt="The Apps page in dark mode: the sidebar on the left, the focus balance bar, and time per app coloured by focus and distraction" src="docs/dashboard-apps-dark.png">
+</picture>
+
+<table>
+<tr><td valign="top">
+
+**🧭 Pages**
+
+| Page | Shows |
+|---|---|
+| **Overview** | Today's ring, this week, the metric tiles and hours per day or month |
+| **Apps** | Focus balance and your top 10 apps |
+| **Activity** | Average minutes per hour of day, as a chart and a table |
+| **History** | Every day or month in a sortable native table |
+
+</td><td valign="top">
+
+**🎛️ Controls**
+
+| Control | Does |
+|---|---|
+| **Pause tracking** | Stops counting until you resume or until midnight |
+| **Leave days** | Switches for a week back to three weeks ahead |
+| **Focus & distraction** | A Focus / Neutral / Distraction picker per app |
+| **Goal · Breaks · Summary** | Pop-up menus for the goal hours, break interval and summary time |
+| **Export CSV** | Your full history, saved to the Desktop |
+
+</td></tr>
+</table>
+
+The range picker at the top of each page covers 7, 14 or 30 days, all days, or totals by month. Hover a column for details. Change chips appear on the 7, 14 and 30 day ranges once there's enough history to compare. Today is left out of the comparison until it ends, so a morning doesn't count as a drop.
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🛠️ Command Deck
+
+<table>
+<tr><td>
+
+**⚙️ Build & Run**
+```bash
+sh build.sh
+open ~/Applications/Daymark.app
+```
+
+</td><td>
+
+**🔏 Stable signing**
+```bash
+# keeps Full Disk Access across rebuilds
+SIGN_ID="Apple Development: …" sh build.sh
+```
+
+</td><td>
+
+**🧪 Self-check only**
+```bash
+swiftc -O main.swift -o /tmp/Daymark
+/tmp/Daymark --test   # prints "ok"
+```
+
+</td></tr>
+</table>
+
+> `build.sh` always runs `--test` first and stops if any check fails.
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🧬 Tech Constellation
+
+<div align="center">
+
+| Layer | Technology |
+|-------|-----------|
+| **Menu bar** | AppKit · `NSStatusItem` · `NSMenu` with a SwiftUI summary card |
+| **Dashboard** | SwiftUI in an `NSHostingView` · native `Table` · custom column charts |
+| **Glass** | `glassEffect` (Liquid Glass) on macOS 26+ · materials and `NSVisualEffectView` before |
+| **Data** | the system `sqlite3`, read-only, on `knowledgeC.db` · JSON in `history.js` |
+| **Breaks** | `CGEventSource` input idle time, checked every 30 s |
+| **Alerts** | `UserNotifications`: break, goal reached, daily summary |
+| **Build** | `swiftc` · `actool` for the layered icon (`iconutil` without Xcode) · `codesign` (ad-hoc, or `SIGN_ID`) |
+| **Quality** | a built-in `--test` self-check that runs before every build |
+
+</div>
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🔧 Data & Storage
+
+<details>
+<summary><b>▶ Where the numbers come from, and where they're kept</b></summary>
+
+| Topic | Detail |
+|-------|--------|
+| **Source** | `/app/usage` in `~/Library/Application Support/Knowledge/knowledgeC.db`. Overlapping records are clipped, so the per-app, per-hour and daily figures all add up to the same total. |
+| **History** | macOS only keeps about 4 weeks of Screen Time data, so Daymark saves daily totals and per-app detail to `~/Library/Application Support/Screen Time Bar/history.js`. Months of history build up while it runs. |
+| **Lag** | macOS writes usage a few minutes late, so totals can trail real time slightly. Break reminders use live input idle time instead, so they aren't affected. |
+| **Pause** | Pausing removes the paused time from today's totals from that moment on. The pause ends by itself at midnight, and it can't remove time that has already been counted. |
+| **Leave days** | Left out of the dashboard figures, streak, weekly target, notifications and CSV. The usage is still recorded, so un-marking a day brings it back. |
+
+</details>
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## ⚠️ Non-Negotiable Protocols
+
+> Load-bearing invariants. Break them and the history quietly goes wrong.
+
+- 📈 **Totals only grow.** macOS purges old rows, so a smaller re-read must never overwrite a stored day.
+- 🧩 **A partial day never clobbers detail.** The oldest day in the 7-day read window is incomplete, so its per-app detail only replaces stored detail when it's at least as complete.
+- ✂️ **Pauses are cut before aggregating.** The merge keeps the larger total, so paused time has to be removed first.
+- 📦 **Never write inside the signed `.app`.** All data lives in Application Support.
+- 🗂️ **Keep the `Screen Time Bar` folder name and the `window.HISTORY = ` prefix,** so existing history still loads.
+- 🧱 **macOS 12 is the floor.** Put any newer API behind `#available` with a fallback, and compile with `-target …-macos12.0`.
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🩺 Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| ⚠ in the menu bar | Full Disk Access is missing or was reset. Remove Daymark from the list and add it again. |
+| Access resets after every rebuild | The build is ad-hoc signed, and a new signature can drop the grant. Build with `SIGN_ID` set to a stable codesigning identity. |
+| No break reminders or summary | Allow notifications in System Settings → Notifications → Daymark. Use **Send test notification** in the menu's Break reminder submenu to check. |
+| Today looks a few minutes behind | That's normal. macOS writes Screen Time data with a short delay. |
+
+<details>
+<summary><b>▶ Upgrading from Clocked or Screen Time Bar</b></summary>
+
+The app is now called Daymark. It was Screen Time Bar first, then Clocked.
+
+- `build.sh` removes the old `Clocked.app` and `Screen Time Bar.app`.
+- Your history carries over, because the data folder keeps its first name.
+- The app is at a new path, so grant Full Disk Access again and remove the old entry from the list.
+- If the old app opened at login, add Daymark to Login Items.
+
+</details>
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
+## 🧭 Project Layout
+
+| File | Role |
+|---|---|
+| `main.swift` | The whole app: the Screen Time reader, the history store, the menu bar item and menu, and the SwiftUI dashboard. Also holds the `--test` self-check. |
+| `build.sh` | Compiles, runs the self-check, compiles the icon, and bundles and signs `Daymark.app`. |
+| `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `main.swift` draws, so keep the two in step. |
+| `docs/` | README images. |
+
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:1D4FA8,50:2A78D6,100:4D9CF6&height=140&section=footer&text=Clock%20out%20on%20time%20%E2%8F%B1%EF%B8%8F&fontSize=26&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer" />
+
+<div align="center">
+
+_Built with SwiftUI & AppKit · no servers, no accounts, just your Mac_
+
+</div>
