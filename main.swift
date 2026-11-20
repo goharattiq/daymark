@@ -474,6 +474,9 @@ func selfTest() {
           "chips compare full days, today left out, too-short history gives none")
     check(delta(2, 1, better: .lower)?.good == false && delta(2, 1, better: .higher)?.good == true && delta(1, 0, better: .higher) == nil
           && delta(1.002, 1, better: .higher)?.good == nil && abs((delta(0.5, 0.4, better: .higher, points: true)?.change ?? 0) - 10) < 1e-9, "delta direction and units")
+    check(fixFor("Error: unable to open database file") == .fullDiskAccess && fixFor("authorization denied") == .fullDiskAccess
+          && fixFor(exportFailed + ": Operation not permitted") == .export && fixFor("database is locked") == .retry, "error kinds pick the right fix")
+    check(sentence("Disk full.") == "Disk full." && sentence("Disk full") == "Disk full." && catName("neutral") == "Neutral", "copy helpers")
     print("ok")
 }
 
@@ -485,7 +488,23 @@ func dyn(_ light: UInt32, _ dark: UInt32) -> NSColor {
 }
 let blue = dyn(0x2a78d6, 0x3987e5), orange = dyn(0xeb6834, 0xd95926), good = rgb(0x0ca30c)
 let pageColor = dyn(0xf3f3f0, 0x0f0f0e)  // dashboard page wash, laid over the window's vibrancy
-let blueHover = dyn(0x5598e7, 0x6da7ec), goodInk = dyn(0x006300, 0x0ca30c)  // goodInk: status-good text, readable on the surface
+let blueHover = dyn(0x5598e7, 0x6da7ec)
+// ink: the same hues for small text, darker in light mode and lighter in dark mode. Measured against the rendered glass cards
+// (about #e9e6e2 light, #312e2d dark) including a chip's 14% tint, each is at least 4.9:1 (WCAG AA needs 4.5). Fills, bars and icons keep the base colours.
+let goodInk = dyn(0x006300, 0x4cd04c), orangeInk = dyn(0x963410, 0xf7a27c), blueInk = dyn(0x1b52a0, 0x86b8f2)
+/// Grey text and icons. macOS's secondaryLabelColor (black at 50%) measures 3.8:1 on the light glass, so light mode uses
+/// black at 60% (about 5.4:1). Dark mode keeps the system colour, which already measures 5.2:1. Grey fills keep Color.secondary.
+let secondaryInk = NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .secondaryLabelColor : NSColor.black.withAlphaComponent(0.6) }
+let subtle = Color(nsColor: secondaryInk)
+
+/// VoiceOver announcement for a change that happens away from where focus is (macOS 12 API).
+func announce(_ text: String) {
+    NSAccessibility.post(element: NSApp.mainWindow ?? NSApp as Any, notification: .announcementRequested,
+                         userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+}
+
+/// One name per category everywhere: the pickers, the legends and the rows.
+func catName(_ c: String) -> String { c == "focus" ? "Focus" : c == "distraction" ? "Distraction" : "Neutral" }
 
 /// First SF Symbol name this macOS has, so newer symbols fall back to older ones on macOS 12.
 func symName(_ names: String...) -> String { names.first { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil } ?? names.last! }
@@ -647,18 +666,24 @@ struct WeekChart: View {
                     Rectangle().fill(Color.primary.opacity(0.5)).frame(height: 1).offset(y: -goalY)
                 }
                 .frame(height: height)
-                Text("\(goalHours)h").font(.system(size: 9)).foregroundColor(.secondary).frame(width: 18, alignment: .leading).offset(y: -goalY + 6)
+                Text("\(goalHours)h").font(.system(size: 9)).foregroundColor(subtle).frame(width: 18, alignment: .leading).offset(y: -goalY + 6)
             }
             HStack(spacing: 6) {
                 ForEach(days) { d in
                     Text(d.leave ? "–" : d.letter).font(.system(size: 9, weight: d.today ? .bold : .regular))
-                        .foregroundColor(d.today ? .primary : .secondary).frame(maxWidth: .infinity)
+                        .foregroundColor(d.today ? .primary : subtle).frame(maxWidth: .infinity)
                 }
                 Color.clear.frame(width: 18, height: 1)
             }
         }
+        .accessibilityElement(children: .ignore)  // the bars alone say nothing to VoiceOver: read each day out
+        .accessibilityLabel("Last 7 days against the \(goalHours) hour goal")
+        .accessibilityValue(days.map { d in
+            (keyFmt.date(from: d.id).map { weekdayName.string(from: $0) } ?? d.letter) + " " + (d.leave ? "leave" : hm(d.secs))
+        }.joined(separator: ", "))
     }
 }
+let weekdayName = dashFmt("EEEE")
 
 struct AppList: View {
     let apps: [AppRow]
@@ -672,21 +697,23 @@ struct AppList: View {
             ForEach(apps) { a in
                 HStack(spacing: 8) {
                     Group {
-                        if let i = a.icon { Image(nsImage: i).resizable() } else { Image(systemName: "app.dashed").resizable().foregroundColor(.secondary) }
+                        if let i = a.icon { Image(nsImage: i).resizable() } else { Image(systemName: "app.dashed").resizable().foregroundColor(subtle) }
                     }
                     .frame(width: 16, height: 16)
                     Text(a.name).font(.system(size: 12)).lineLimit(1).frame(width: 92, alignment: .leading)
                     GeometryReader { g in Capsule().fill(color(a.cat)).frame(width: max(3, g.size.width * CGFloat(a.secs / mx))) }.frame(height: 5)
-                    Text(hm(a.secs)).font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary).frame(width: 52, alignment: .trailing)
+                    Text(hm(a.secs)).font(.system(size: 11).monospacedDigit()).foregroundColor(subtle).frame(width: 52, alignment: .trailing)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(a.name), \(hm(a.secs))" + (categorised ? ", \(catName(a.cat))" : ""))
             }
             if categorised {  // identity is never colour alone
                 HStack(spacing: 12) {
-                    ForEach([("Focus", Color(nsColor: blue)), ("Distraction", Color(nsColor: orange)), ("Other", Color.secondary.opacity(0.55))], id: \.0) { l in
+                    ForEach([("Focus", Color(nsColor: blue)), ("Distraction", Color(nsColor: orange)), ("Neutral", Color.secondary.opacity(0.55))], id: \.0) { l in
                         HStack(spacing: 4) { Circle().fill(l.1).frame(width: 6, height: 6); Text(l.0) }
                     }
                 }
-                .font(.system(size: 10)).foregroundColor(.secondary).padding(.leading, 24)
+                .font(.system(size: 10)).foregroundColor(subtle).padding(.leading, 24)
             }
         }
     }
@@ -700,20 +727,20 @@ struct HeaderView: View {
                 Image(nsImage: appIcon(18, margin: false))
                 Text(brandName).font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Text(h.date).font(.system(size: 11)).foregroundColor(.secondary)
+                Text(h.date).font(.system(size: 11)).foregroundColor(subtle)
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(h.leave ? "On leave" : hm(h.secs)).font(.system(size: 30, weight: .semibold))
                     if !h.leave {
-                        Text("of \(h.goalHours)h").font(.system(size: 13)).foregroundColor(.secondary)
+                        Text("of \(h.goalHours)h").font(.system(size: 13)).foregroundColor(subtle)
                         Spacer()
-                        Text("\(Int(h.secs / h.goal * 100))%").font(.system(size: 13, weight: .medium)).foregroundColor(.secondary)
+                        Text("\(Int(h.secs / h.goal * 100))%").font(.system(size: 13, weight: .medium)).foregroundColor(subtle)
                     }
                 }
                 if !h.leave { Meter(frac: h.secs / h.goal, color: Color(nsColor: h.secs >= h.goal ? good : blue)) }
                 ForEach(Array(h.lines.enumerated()), id: \.offset) { _, l in
-                    Label { Text(l.text) } icon: { Image(systemName: l.symbol) }.font(.system(size: 12)).foregroundColor(.secondary)
+                    Label { Text(l.text) } icon: { Image(systemName: l.symbol) }.font(.system(size: 12)).foregroundColor(subtle)
                 }
             }
             if !h.week.isEmpty { section("Last 7 days") { WeekChart(days: h.week, goal: h.goal, goalHours: h.goalHours) } }
@@ -723,7 +750,7 @@ struct HeaderView: View {
                     if i > 0 { Spacer(minLength: 0) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(s.value).font(.system(size: 13, weight: .semibold))
-                        Text(s.label).font(.system(size: 10)).foregroundColor(.secondary)
+                        Text(s.label).font(.system(size: 10)).foregroundColor(subtle)
                     }
                 }
             }
@@ -737,7 +764,7 @@ struct HeaderView: View {
 
     func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundColor(subtle).accessibilityAddTraits(.isHeader)
             content()
         }
     }
@@ -745,10 +772,52 @@ struct HeaderView: View {
 
 // MARK: - Dashboard window (SwiftUI, live: the controller pushes every refresh into DashModel)
 
+/// The one thing that stops the figures being right, and how to fix it. The menu and the dashboard both show this.
+struct Issue: Equatable {
+    let title: String, detail: String, fix: Fix
+    var stale: Bool { fix != .export }  // a failed export leaves the figures current
+}
+
+enum Fix: Equatable {
+    case fullDiskAccess, notifications, retry, export, showHistory
+    var label: String {
+        switch self {
+        case .fullDiskAccess: return "Open Full Disk Access settings"
+        case .notifications: return "Open Notification settings"
+        case .retry: return "Try again"
+        case .export: return "Export again"
+        case .showHistory: return "Show history.js in Finder"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .fullDiskAccess, .notifications: return "gearshape"
+        case .retry: return "arrow.clockwise"
+        case .export: return "square.and.arrow.down"
+        case .showHistory: return "folder"
+        }
+    }
+}
+
+let fdaURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+let notificationsURL = URL(string: "x-apple.systempreferences:com.apple.preference.notifications")!
+let exportFailed = "CSV export failed"
+/// sqlite3 reports a TCC denial as "unable to open database" / "authorization denied".
+func needsFullDiskAccess(_ e: String) -> Bool { ["unable to open", "authoriz", "not permitted", "Full Disk Access"].contains { e.contains($0) } }
+/// Which fix an error message needs. Export first: a failed CSV write can also say "not permitted", but the Screen Time read is fine.
+func fixFor(_ e: String) -> Fix { e.hasPrefix(exportFailed) ? .export : needsFullDiskAccess(e) ? .fullDiskAccess : .retry }
+/// One full stop at the end, whether or not the system message brought its own.
+func sentence(_ s: String) -> String { s.hasSuffix(".") ? s : s + "." }
+
 final class DashModel: ObservableObject {
     @Published var store = Store()
     @Published var now = Date()
+    @Published var lastRead: Date?  // last successful Screen Time read: drives "Updated …" and the stale warning
+    @Published var issue: Issue?
+    @Published var notificationsOff = false
     var icon: (String) -> NSImage? = { _ in nil }
+    var refresh: () -> Void = {}
+    var fix: (Fix) -> Void = { _ in }
     // controls in the sidebar: the same controller code the menu bar menu calls, so both stay in step
     var setPaused: (Bool) -> Void = { _ in }
     var toggleLeave: (String) -> Void = { _ in }
@@ -813,43 +882,95 @@ extension View {
 }
 
 func hint(_ s: String) -> some View {
-    Text(s).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+    Text(s).font(.system(size: 12)).foregroundColor(subtle).fixedSize(horizontal: false, vertical: true)
 }
 
-/// Change vs the previous period. Colour follows whether the change is good for that figure, never the sign alone; arrow and sign always show.
+/// Empty state: what will appear here, why it is empty, and the one action that fills it, in the place the content will be.
+func emptyState(_ symbol: String, _ title: String, _ text: String, action: (label: String, run: () -> Void)? = nil) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+        Label { Text(title).font(.system(size: 15, weight: .semibold)) } icon: { Image(systemName: symbol).foregroundColor(subtle) }
+            .accessibilityAddTraits(.isHeader)
+        hint(text)
+        if let a = action { Button(a.label) { a.run() }.glassButton().padding(.top, 4) }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+}
+
+/// What needs fixing, above everything else on the page: what happened, what it means, and the fix as a button.
+struct IssueBanner: View {
+    let issue: Issue, act: () -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 18)).foregroundColor(Color(nsColor: orange)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(issue.title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                hint(issue.detail)
+            }
+            Spacer(minLength: 12)
+            Button(action: act) { Label(issue.fix.label, systemImage: issue.fix.symbol) }.glassButton().controlSize(.large)
+        }
+        .padding(EdgeInsets(top: 18, leading: 22, bottom: 18, trailing: 18))
+        .panel()
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Change vs the previous period. Arrow and sign give the direction; the word says whether that is good for this figure,
+/// so the verdict never rests on colour alone.
 struct DeltaChip: View {
     let d: Delta, points: Bool, help: String
     var body: some View {
-        let color: Color = d.good.map { Color(nsColor: $0 ? goodInk : orange) } ?? .secondary
+        let color: Color = d.good.map { Color(nsColor: $0 ? goodInk : orangeInk) } ?? subtle
         let flat = d.good == nil, sign = flat ? "" : d.change > 0 ? "+" : "−"
         let text = sign + String(format: "%.0f", flat ? 0 : abs(d.change)) + (points ? " pts" : "%")
-        HStack(spacing: 2) {
+        let verdict = flat ? "no change" : d.good! ? "better" : "worse"
+        HStack(spacing: 3) {
             Image(systemName: flat ? "arrow.right" : d.change > 0 ? "arrow.up.right" : "arrow.down.right").font(.system(size: 9, weight: .bold))
             Text(text)
+            if !flat { Text(verdict).fontWeight(.medium) }
         }
         .font(.system(size: 11, weight: .semibold).monospacedDigit())
         .foregroundColor(color)
         .padding(.horizontal, 7).padding(.vertical, 3)
         .background(Capsule().fill(color.opacity(0.14)))
+        .fixedSize()
         .help(help)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(text), \(flat ? "no change" : d.good! ? "better" : "worse"). \(help)")
+        .accessibilityLabel("\(text), \(verdict). \(help)")
     }
 }
 
-struct TileData: Identifiable { let id: String, symbol: String, label: String, value: String, hint: String; var chip: Delta? = nil, points = false }
+struct TileData: Identifiable {
+    let id: String, symbol: String, label: String, value: String, hint: String
+    var chip: Delta? = nil, points = false, opens: DashPage? = nil  // opens: the page with the detail behind this number
+}
 
 struct TileView: View {
-    let t: TileData, chipHelp: String
+    let t: TileData, chipHelp: String, open: (DashPage) -> Void
     var body: some View {
+        if let p = t.opens {
+            Button { open(p) } label: { content(link: true) }
+                .buttonStyle(.plain)
+                .help("Open \(p.title)")
+                .accessibilityHint("Opens \(p.title)")
+        } else {
+            content(link: false)
+        }
+    }
+
+    func content(link: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: t.symbol).symbolRenderingMode(.hierarchical).font(.system(size: 13, weight: .semibold)).foregroundColor(accent)
-                    .frame(width: 30, height: 30).background(Circle().fill(accent.opacity(0.14)))
-                Text(t.label).font(.system(size: 13, weight: .medium)).foregroundColor(.secondary)
+                    .frame(width: 30, height: 30).background(Circle().fill(accent.opacity(0.14))).accessibilityHidden(true)
+                Text(t.label).font(.system(size: 13, weight: .medium)).foregroundColor(subtle)
+                if link {
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundColor(subtle).accessibilityHidden(true)
+                }
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(t.value).font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                Text(t.value).font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
                 if let d = t.chip { DeltaChip(d: d, points: t.points, help: chipHelp) }
             }
             .padding(.top, 12).padding(.bottom, 4)
@@ -857,6 +978,7 @@ struct TileView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
         .panel()
     }
 }
@@ -864,6 +986,7 @@ struct TileView: View {
 /// Progress toward a goal: a thick ring with round caps, the same idea as the menu bar glyph.
 struct Ring: View {
     let frac: Double, color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ZStack {
             Circle().stroke(color.opacity(0.16), lineWidth: 12)
@@ -872,12 +995,13 @@ struct Ring: View {
                 .rotationEffect(.degrees(-90))
         }
         .padding(6)
-        .animation(.easeOut(duration: 0.6), value: frac)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: frac)
     }
 }
 
 struct GlowMeter: View {
     let frac: Double, color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -889,16 +1013,27 @@ struct GlowMeter: View {
             }
         }
         .frame(height: 8)
-        .animation(.easeOut(duration: 0.6), value: frac)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: frac)
+        .accessibilityHidden(true)  // the card's text already says how far along the week is
     }
 }
 
 /// Status is never colour alone: the goal-reached line carries an icon and words.
 func goalLine(_ done: Bool, _ text: String) -> some View {
     Group {
-        if done { Label(text, systemImage: "checkmark.seal.fill").foregroundColor(Color(nsColor: goodInk)) } else { Text(text).foregroundColor(.secondary) }
+        if done { Label(text, systemImage: "checkmark.seal.fill").foregroundColor(Color(nsColor: goodInk)) } else { Text(text).foregroundColor(subtle) }
     }
     .font(.system(size: 12))
+}
+
+/// The title of a card that opens a page: the words, then a chevron, read as one link.
+func linkTitle(_ t: String) -> some View {
+    HStack(spacing: 4) {
+        Text(t).font(.system(size: 13, weight: .medium))
+        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).accessibilityHidden(true)
+    }
+    .foregroundColor(subtle)
+    .accessibilityAddTraits(.isHeader)
 }
 
 struct TodayCard: View {
@@ -907,7 +1042,7 @@ struct TodayCard: View {
         let frac = secs / goal, done = frac >= 1
         HStack(alignment: .top, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Today").font(.system(size: 13, weight: .medium)).foregroundColor(.secondary)
+                linkTitle("Today")
                 Text(leave ? "Leave" : hm(secs)).font(.system(size: 50, weight: .semibold, design: .rounded).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
                 if leave { hint("Not counted in any figure") } else { goalLine(done, done ? "Goal reached · \(goalHours)h" : "\(hm(goal - secs)) to go · \(goalHours)h goal") }
             }
@@ -931,7 +1066,7 @@ struct WeekCard: View {
     var body: some View {
         let frac = secs / goal, done = frac >= 1
         VStack(alignment: .leading, spacing: 6) {
-            Text("This week").font(.system(size: 13, weight: .medium)).foregroundColor(.secondary)
+            linkTitle("This week")
             Text(hm(secs)).font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
             goalLine(done, (done ? "Goal reached · " : "") + "\(Int((frac * 100).rounded()))% of \(goalHours)h" + (leave > 0 ? " · \(leave) leave" : ""))
             Spacer(minLength: 12)
@@ -950,6 +1085,7 @@ struct ColumnChart: View {
     let bars: [ChartBar], unit: Double, suffix: String, fmt: (Double) -> String
     var goal = 0.0, goalLabel = "", every: Int? = nil, labelLast = false, month = false
     @State private var hover: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct Geo {
         let size: CGSize, n: Int, yMax: Double
@@ -976,7 +1112,7 @@ struct ColumnChart: View {
             }
         }
         .frame(height: 240)
-        .animation(.easeOut(duration: 0.15), value: hover)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hover)
     }
 
     func height(_ i: Int, _ g: Geo) -> CGFloat { CGFloat(bars[i].secs / unit / g.yMax) * g.ih }
@@ -984,12 +1120,12 @@ struct ColumnChart: View {
     @ViewBuilder func axes(_ g: Geo) -> some View {
         ForEach(Array(stride(from: 0.0, through: g.yMax + 1e-9, by: step)), id: \.self) { v in
             Rectangle().fill(Color.primary.opacity(v == 0 ? 0.18 : 0.07)).frame(width: g.iw, height: 1).position(x: g.l + g.iw / 2, y: g.y(v))
-            Text(String(format: "%g", v) + suffix).font(.system(size: 10).monospacedDigit()).foregroundColor(.secondary)
+            Text(String(format: "%g", v) + suffix).font(.system(size: 10).monospacedDigit()).foregroundColor(subtle)
                 .frame(width: g.l - 8, alignment: .trailing).position(x: (g.l - 8) / 2, y: g.y(v))
         }
         if goal > 0 {  // reference line: solid, ink, labelled (never a status colour)
             Rectangle().fill(Color.primary.opacity(0.5)).frame(width: g.iw, height: 1).position(x: g.l + g.iw / 2, y: g.y(goal))
-            Text(goalLabel).font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
+            Text(goalLabel).font(.system(size: 10, weight: .semibold)).foregroundColor(subtle)
                 .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.primary.opacity(0.06)))
                 .frame(width: g.iw, alignment: .trailing).position(x: g.l + g.iw / 2, y: g.y(goal) - 10)
         }
@@ -1010,7 +1146,7 @@ struct ColumnChart: View {
                 .position(x: x, y: g.t + g.ih - h / 2)
         }
         if (every != nil ? i : n - 1 - i) % gap == 0 {  // fixed steps count from the first bar (midnight), otherwise from the latest
-            Text(b.label).font(.system(size: 10)).foregroundColor(hover == i ? .primary : .secondary).fixedSize().position(x: x, y: g.size.height - 9)
+            Text(b.label).font(.system(size: 10)).foregroundColor(hover == i ? .primary : subtle).fixedSize().position(x: x, y: g.size.height - 9)
         }
         if (i == hi || last) && b.secs > 0 && hover == nil {
             Text(fmt(b.secs)).font(.system(size: 10, weight: .semibold).monospacedDigit()).fixedSize()
@@ -1031,8 +1167,8 @@ struct ColumnChart: View {
             let b = bars[i]
             VStack(alignment: .leading, spacing: 2) {
                 Text(fmt(b.secs)).font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
-                Text(b.long).font(.system(size: 11)).foregroundColor(.secondary)
-                if let e = b.extra { Text(e).font(.system(size: 11)).foregroundColor(.secondary) }
+                Text(b.long).font(.system(size: 11)).foregroundColor(subtle)
+                if let e = b.extra { Text(e).font(.system(size: 11)).foregroundColor(subtle) }
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1051,36 +1187,36 @@ struct AppsPanel: View {
         c == "distraction" ? Color(nsColor: orange) : c == "neutral" && categorised ? Color.secondary.opacity(0.55) : accent
     }
 
-    var body: some View {
+    var body: some View {  // the caller shows the empty state, so there is always at least one app here
         VStack(alignment: .leading, spacing: 10) {
-            if f.apps.isEmpty {
-                hint("No per-app data in this range yet. It is recorded from the first day the app ran.")
-            } else {
-                if categorised {  // identity is never colour alone: legend, and the category in each row's tooltip
-                    HStack(spacing: 16) {
-                        ForEach([("Focus", "focus"), ("Distraction", "distraction"), ("Other", "neutral")], id: \.0) { l in
-                            HStack(spacing: 6) { Circle().fill(color(l.1)).frame(width: 8, height: 8); Text(l.0) }
-                        }
+            if categorised {  // identity is never colour alone: a legend, and the category in words on each row
+                HStack(spacing: 16) {
+                    ForEach(["focus", "distraction", "neutral"], id: \.self) { c in
+                        HStack(spacing: 6) { Circle().fill(color(c)).frame(width: 8, height: 8); Text(catName(c)) }
                     }
-                    .font(.system(size: 12)).foregroundColor(.secondary)
                 }
-                let top = Array(f.apps.prefix(10)), mx = max(1, top.first?.secs ?? 1)
-                ForEach(top) { row($0, mx) }
-                hint((f.apps.count > 10 ? "+\(f.apps.count - 10) more apps. " : "")
-                     + (categorised ? "" : "Mark apps as Focus or Distraction from the menu bar (Focus & distraction apps) to colour this chart. ")
-                     + "Whole apps only: a browser counts as one app, whatever site is open.")
+                .font(.system(size: 12)).foregroundColor(subtle)
+                .accessibilityHidden(true)
             }
+            let top = Array(f.apps.prefix(10)), mx = max(1, top.first?.secs ?? 1)
+            ForEach(top) { row($0, mx) }
+            hint((f.apps.count > 10 ? "+\(f.apps.count - 10) more apps. " : "") + "Whole apps only: a browser counts as one app, whatever site is open.")
         }
     }
 
     func row(_ a: AppStat, _ mx: Double) -> some View {
         let c = cat(a.id), col = color(c), pct = Int((a.secs / max(1, f.appSecs) * 100).rounded())
+        let name = names[a.id] ?? a.id.split(separator: ".").last.map(String.init) ?? a.id
         return HStack(spacing: 12) {
             Group {
-                if let i = icon(a.id) { Image(nsImage: i).resizable() } else { Image(systemName: "app.dashed").resizable().foregroundColor(.secondary) }
+                if let i = icon(a.id) { Image(nsImage: i).resizable() } else { Image(systemName: "app.dashed").resizable().foregroundColor(subtle) }
             }
             .frame(width: 20, height: 20)
-            Text(names[a.id] ?? a.id.split(separator: ".").last.map(String.init) ?? a.id).font(.system(size: 13)).lineLimit(1).frame(width: 150, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).font(.system(size: 13)).lineLimit(1)
+                if categorised { Text(catName(c)).font(.system(size: 11)).foregroundColor(subtle) }
+            }
+            .frame(width: 150, alignment: .leading)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.primary.opacity(0.05))
@@ -1089,11 +1225,13 @@ struct AppsPanel: View {
                 }
             }
             .frame(height: 10)
-            Text("\(pct)%").font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary).frame(width: 34, alignment: .trailing)
+            Text("\(pct)%").font(.system(size: 11).monospacedDigit()).foregroundColor(subtle).frame(width: 34, alignment: .trailing)
             Text(hm(a.secs)).font(.system(size: 12, weight: .medium).monospacedDigit()).frame(width: 64, alignment: .trailing)
         }
         .padding(.vertical, 2)
-        .help("\(pct)% of tracked time" + (categorised ? " · " + (c == "neutral" ? "other" : c) : ""))
+        .help("\(pct)% of tracked time" + (categorised ? " · " + catName(c) : ""))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(hm(a.secs)), \(pct)% of tracked time" + (categorised ? ", \(catName(c))" : ""))
     }
 }
 
@@ -1131,6 +1269,11 @@ extension View {
     @ViewBuilder func glassButton() -> some View {
         if #available(macOS 26.0, *) { buttonStyle(.glass) } else { buttonStyle(.bordered) }
     }
+
+    /// ⌘ and a digit, when there is one.
+    @ViewBuilder func commandDigit(_ n: Int?) -> some View {
+        if let n { keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command) } else { self }
+    }
 }
 
 /// Floating glass sidebar: the dashboard's pages, then the same controls as the menu bar menu.
@@ -1142,13 +1285,17 @@ struct Sidebar: View {
         let s = model.store, cfg = s.config, today = keyFmt.string(from: model.now)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
-                Image(nsImage: appIcon(30, margin: false))
-                VStack(alignment: .leading, spacing: 0) {
+                Image(nsImage: appIcon(30, margin: false)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(brandName).font(.system(size: 15, weight: .semibold))
-                    if let d = ISO8601DateFormatter().date(from: s.updated) {
-                        Text("Updated " + DateFormatter.localizedString(from: d, dateStyle: .none, timeStyle: .short)).font(.system(size: 11)).foregroundColor(.secondary)
-                    }
+                    freshness
                 }
+                Spacer(minLength: 4)
+                Button { model.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .keyboardShortcut("r")
+                    .help("Read Screen Time again now (⌘R). \(brandName) also does this every minute.")
             }
             .padding(.horizontal, 8).padding(.top, 40).padding(.bottom, 14)  // top clears the traffic lights, which sit on the sidebar
 
@@ -1160,8 +1307,15 @@ struct Sidebar: View {
             nav(.leave, badge: s.leave.filter { $0 >= today }.count)
             nav(.focus, badge: cfg.focus.count + cfg.distraction.count)
             menuRow("Daily goal", "target", cfg.goalHours, [6, 7, 8, 9, 10].map { ("\($0)h", $0) }, help: "Hours of app time that count as a full day") { c, v in c.goalHours = v }
-            menuRow("Breaks", symName("cup.and.saucer", "figure.walk"), cfg.breakMins, [("Off", 0), ("30 min", 30), ("50 min", 50), ("90 min", 90)], help: "Break reminder: a notification after this long without a 5 minute break") { c, v in c.breakMins = v }
-            menuRow("Summary", "bell", cfg.summaryHour, [("Off", 0), ("5 PM", 17), ("6 PM", 18), ("7 PM", 19)], help: "Daily summary: a notification with today's total and top apps") { c, v in c.summaryHour = v }
+            // alerts: the condition and the delivery in words on the row itself, editable in place
+            let brk = [("Off", 0), ("30 min", 30), ("50 min", 50), ("90 min", 90)], sum = [("Off", 0), ("5 PM", 17), ("6 PM", 18), ("7 PM", 19)]
+            menuRow("Breaks", symName("cup.and.saucer", "figure.walk"), cfg.breakMins, brk,
+                    detail: cfg.breakMins > 0 ? "Alert after \(cfg.breakMins) min nonstop" : "Off: no break alerts",
+                    help: "Break reminder: a notification after this long without a 5 minute break") { c, v in c.breakMins = v }
+            menuRow("Summary", "bell", cfg.summaryHour, sum,
+                    detail: cfg.summaryHour > 0 ? "Alert at " + (sum.first { $0.1 == cfg.summaryHour }?.0 ?? "\(cfg.summaryHour):00") + " with today's total" : "Off: no summary alert",
+                    help: "Daily summary: a notification with today's total and top apps") { c, v in c.summaryHour = v }
+            if model.notificationsOff { notificationsRow }
 
             Spacer(minLength: 16)
             Button { model.exportCSV() } label: {
@@ -1176,8 +1330,35 @@ struct Sidebar: View {
         .glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
+    /// When the figures were last read. Turns into a warning, with words, once reading fails.
+    @ViewBuilder var freshness: some View {
+        let t = model.lastRead.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
+        if let t, model.issue?.stale != true {
+            Text("Updated " + t).font(.system(size: 11)).foregroundColor(subtle)
+        } else {
+            Label(t.map { "Not updated since " + $0 } ?? "Not updated yet", systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 11)).foregroundColor(Color(nsColor: orangeInk)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Break reminders and the summary are silent while macOS blocks notifications: say so where they are set, with the fix.
+    var notificationsRow: some View {
+        Button { model.fix(.notifications) } label: {
+            row {
+                icon("bell.slash", on: true, tint: Color(nsColor: orange))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Notifications are off").font(.system(size: 13))
+                    Text("Open Settings to allow them").font(.system(size: 10)).foregroundColor(subtle)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .help("Break reminders and the daily summary need notifications. Opens System Settings → Notifications.")
+    }
+
     func header(_ t: String) -> some View {
-        Text(t.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary).padding(.horizontal, 8).padding(.bottom, 4)
+        Text(t.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundColor(subtle).padding(.horizontal, 8).padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 
     func icon(_ symbol: String, on: Bool, tint: Color = accent) -> some View {
@@ -1195,19 +1376,21 @@ struct Sidebar: View {
     }
 
     func nav(_ p: DashPage, badge: Int = 0) -> some View {
-        let on = page == p
+        let on = page == p, n = DashPage.views.firstIndex(of: p).map { $0 + 1 }  // ⌘1–⌘4 for the dashboard pages
         return Button { page = p } label: {
             row(selected: on) {
                 icon(p.symbol, on: on)
                 Text(p.title).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1)
                 Spacer(minLength: 4)
                 if badge > 0 {
-                    Text("\(badge)").font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundColor(.secondary)
+                    Text("\(badge)").font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundColor(subtle)
                         .padding(.horizontal, 7).padding(.vertical, 1).background(Capsule().fill(Color.primary.opacity(0.07)))
                 }
             }
         }
         .buttonStyle(.plain)
+        .commandDigit(n)
+        .help(n.map { "\(p.title) (⌘\($0))" } ?? p.title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -1218,22 +1401,28 @@ struct Sidebar: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(since == nil ? "Pause tracking" : "Resume tracking").font(.system(size: 13))
                     Text(since.map { "Paused since " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? "Until you resume or midnight")
-                        .font(.system(size: 10)).foregroundColor(.secondary)
+                        .font(.system(size: 10)).foregroundColor(subtle)
                 }
             }
         }
         .buttonStyle(.plain)
     }
 
-    func menuRow(_ label: String, _ symbol: String, _ cur: Int, _ opts: [(String, Int)], help: String, _ set: @escaping (inout Config, Int) -> Void) -> some View {
+    func menuRow(_ label: String, _ symbol: String, _ cur: Int, _ opts: [(String, Int)], detail: String? = nil, help: String,
+                 _ set: @escaping (inout Config, Int) -> Void) -> some View {
         row {
             icon(symbol, on: false)
-            Text(label).font(.system(size: 13)).lineLimit(1)
-            Spacer(minLength: 4)
-            Picker(label, selection: Binding(get: { cur }, set: { v in model.setConfig { set(&$0, v) } })) {
-                ForEach(opts, id: \.1) { Text($0.0).tag($0.1) }
+            VStack(alignment: .leading, spacing: 1) {  // the detail runs under label and picker, so it has the width to say the whole condition
+                HStack(spacing: 4) {
+                    Text(label).font(.system(size: 13)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Picker(label, selection: Binding(get: { cur }, set: { v in model.setConfig { set(&$0, v) } })) {
+                        ForEach(opts, id: \.1) { Text($0.0).tag($0.1) }
+                    }
+                    .pickerStyle(.menu).labelsHidden().fixedSize().controlSize(.small)
+                }
+                if let d = detail { Text(d).font(.system(size: 10)).foregroundColor(subtle).fixedSize(horizontal: false, vertical: true) }
             }
-            .pickerStyle(.menu).labelsHidden().fixedSize().controlSize(.small)
         }
         .help(help)
     }
@@ -1245,6 +1434,7 @@ struct DashboardView: View {
     @State private var range = DashRange.d7  // view state, so the 60 s refresh never resets what the user picked
     @State private var daySort = [KeyPathComparator(\DashRow.date, order: .reverse)]
     @State private var hourSort = [KeyPathComparator(\HourRow.id)]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let s = model.store, x = dashData(s, range, now: model.now)
@@ -1265,14 +1455,14 @@ struct DashboardView: View {
         let wide = width >= 760, twoRow = page.ranged && width < 700, top: CGFloat = twoRow ? 150 : 104
         ZStack(alignment: .top) {
             if page == .history {
-                history(x).padding(EdgeInsets(top: top, leading: 20, bottom: 16, trailing: 20))
+                VStack(spacing: 16) { banner; history(x) }.padding(EdgeInsets(top: top, leading: 20, bottom: 16, trailing: 20))
             } else {
                 ScrollView {
-                    pageBody(s, x, wide: wide)
+                    VStack(alignment: .leading, spacing: 16) { banner; pageBody(s, x, wide: wide) }  // what needs fixing comes first
                         .padding(EdgeInsets(top: top, leading: 20, bottom: 32, trailing: 20))
                         .frame(maxWidth: 1080)
                         .frame(maxWidth: .infinity)
-                        .animation(.easeInOut(duration: 0.25), value: range)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: range)
                 }
             }
             ZStack { Rectangle().fill(.ultraThinMaterial); Color(nsColor: pageColor).opacity(0.55) }  // scroll edge: content softens as it slides under the header
@@ -1288,8 +1478,8 @@ struct DashboardView: View {
 
     @ViewBuilder func pageHeader(_ x: DashData, twoRow: Bool) -> some View {
         let title = VStack(alignment: .leading, spacing: 0) {
-            Text(page.title).font(.system(size: 17, weight: .semibold))
-            Text(subtitle(x)).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
+            Text(page.title).font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Text(subtitle(x)).font(.system(size: 11)).foregroundColor(subtle).lineLimit(1)
         }
         let picker = Picker("Range", selection: $range) { ForEach(DashRange.allCases) { Text($0.rawValue).tag($0) } }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
@@ -1317,9 +1507,29 @@ struct DashboardView: View {
         }
     }
 
+    @ViewBuilder var banner: some View {
+        if let i = model.issue { IssueBanner(issue: i) { model.fix(i.fix) } }
+    }
+
+    /// Fresh install: nothing recorded yet. When reading is blocked the banner above holds the fix, so this only says what will appear.
+    func noData() -> some View {
+        let blocked = model.issue?.stale == true
+        return emptyState("hourglass", "No workday recorded yet",
+                          blocked ? "Your hours, apps and history appear here once \(brandName) can read Screen Time."
+                                  : "Your hours, apps and history appear here within a minute of \(brandName) reading Screen Time.",
+                          action: blocked ? nil : ("Refresh now", model.refresh))
+    }
+
+    /// A range with totals but no per-app or per-hour detail: say which range, why, and offer the widest one.
+    func noDetail(_ x: DashData, _ symbol: String, _ what: String) -> some View {
+        emptyState(symbol, range.days != nil ? "No \(what) in the \(x.scopeName)" : "No \(what) yet",
+                   "\(brandName) keeps per-app and per-hour time from the day it first ran. Days before that only have a total.",
+                   action: range.days != nil ? ("Show all days", { range = .all }) : nil)
+    }
+
     @ViewBuilder func pageBody(_ s: Store, _ x: DashData, wide: Bool) -> some View {
         if x.all.isEmpty && page != .leave {
-            hint("No data yet. It appears here a minute after \(brandName) can read Screen Time (it needs Full Disk Access).").frame(maxWidth: .infinity, alignment: .leading)
+            noData().padding(24).panel()
         } else {
             switch page {
             case .overview: overview(s, x, wide: wide)
@@ -1335,8 +1545,8 @@ struct DashboardView: View {
     func card<C: View>(_ title: String, _ sub: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.system(size: 15, weight: .semibold))
-                Text(sub).font(.system(size: 12)).foregroundColor(.secondary)
+                Text(title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Text(sub).font(.system(size: 12)).foregroundColor(subtle)
             }
             c()
         }
@@ -1349,58 +1559,87 @@ struct DashboardView: View {
     func overview(_ s: Store, _ x: DashData, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             hero(s, x, wide: wide)
+            rangeHeading(x)
             tiles(s, x, cols: wide ? 3 : 2)
             card(x.month ? "Hours per month" : "Hours per day", x.scopeName) {
                 ColumnChart(bars: x.rows.map { r in
                     ChartBar(id: r.id, label: r.label, long: r.long, secs: r.secs, extra: x.month ? "\(r.active) active weekdays · \(hm(r.avg)) avg" : nil, leave: r.leave)
                 }, unit: 3600, suffix: "h", fmt: hm, goal: x.month ? 0 : Double(s.config.goalHours), goalLabel: "\(s.config.goalHours)h goal", labelLast: true, month: x.month)
+                HStack(alignment: .center, spacing: 12) {  // the chart in words, and the same numbers as a table
+                    hint(chartSummary(s, x))
+                    Spacer(minLength: 12)
+                    Button { page = .history } label: { Label("Show as table", systemImage: "tablecells") }.glassButton().help("Open History (⌘4)")
+                }
             }
-            hint("Foreground app time, as macOS Screen Time reports it. History starts \(x.all[0].k). macOS only keeps about 4 weeks of Screen Time data, so older days and full months build up while the app keeps running. Totals can trail real time by a few minutes."
-                 + (x.chips.isEmpty ? "" : " Change chips compare the last \(range.days ?? 0) full days with the \(range.days ?? 0) days before them; today is not counted until it ends."))
+            hint("Foreground app time, as macOS Screen Time reports it. History starts \(x.all[0].k). macOS only keeps about 4 weeks of Screen Time data, so older days and full months build up while the app keeps running. Totals can trail real time by a few minutes.")
                 .padding(.horizontal, 8)
         }
     }
 
-    func apps(_ s: Store, _ x: DashData) -> some View {
+    /// Names the period the tiles and chart cover, and what the change chips compare against, once and above them.
+    func rangeHeading(_ x: DashData) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(x.scopeName.prefix(1).uppercased() + x.scopeName.dropFirst()).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            if let n = range.days, !x.chips.isEmpty {
+                hint("Changes compare the last \(n) full days with the \(n) days before them. Today counts once it ends.")
+            }
+        }
+        .padding(.horizontal, 8).padding(.top, 8)
+    }
+
+    func chartSummary(_ s: Store, _ x: DashData) -> String {
+        guard let peak = x.rows.filter({ !$0.leave }).max(by: { $0.secs < $1.secs }), peak.secs > 0 else { return "No time recorded in this range." }
+        if x.month { return "Highest month: \(peak.long), \(hm(peak.secs)). \(x.rows.count) month\(x.rows.count == 1 ? "" : "s") recorded." }
+        return "Highest day: \(peak.long), \(hm(peak.secs)). \(x.hit) of \(x.weekdays) weekdays reached the \(s.config.goalHours)h goal."
+    }
+
+    @ViewBuilder func apps(_ s: Store, _ x: DashData) -> some View {
         let f = x.fig, other = max(0, f.appSecs - f.focus - f.distraction)
-        return VStack(alignment: .leading, spacing: 16) {
-            card("Focus balance", x.scopeName) {
-                if f.focus + f.distraction > 0 {
-                    GeometryReader { g in
-                        HStack(spacing: 3) {
-                            ForEach([(f.focus, accent), (f.distraction, Color(nsColor: orange)), (other, Color.secondary.opacity(0.45))].filter { $0.0 > 0 }, id: \.0) { part in
-                                Capsule().fill(part.1).frame(width: max(6, (g.size.width - 6) * CGFloat(part.0 / f.appSecs)))
+        if f.apps.isEmpty {
+            card("Where the time went", x.scopeName) { noDetail(x, "square.stack.3d.up", "app data") }
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                card("Focus balance", x.scopeName) {
+                    if f.focus + f.distraction > 0 {
+                        GeometryReader { g in
+                            HStack(spacing: 3) {
+                                ForEach([(f.focus, accent), (f.distraction, Color(nsColor: orange)), (other, Color.secondary.opacity(0.45))].filter { $0.0 > 0 }, id: \.0) { part in
+                                    Capsule().fill(part.1).frame(width: max(6, (g.size.width - 6) * CGFloat(part.0 / f.appSecs)))
+                                }
                             }
                         }
+                        .frame(height: 14)
+                        .accessibilityHidden(true)  // the figures below carry the same split in words
+                        HStack(spacing: 24) {
+                            balance("focus", f.focus, f.appSecs)
+                            balance("distraction", f.distraction, f.appSecs)
+                            balance("neutral", other, f.appSecs)
+                        }
+                    } else {
+                        hint("Tag apps as Focus or Distraction to see how your time splits.")
                     }
-                    .frame(height: 14)
-                    HStack(spacing: 24) {
-                        balance("Focus", f.focus, f.appSecs, accent)
-                        balance("Distraction", f.distraction, f.appSecs, Color(nsColor: orange))
-                        balance("Other", other, f.appSecs, Color.secondary.opacity(0.6))
-                    }
-                } else {
-                    hint("Tag apps as Focus or Distraction to see how your time splits.")
+                    Button { page = .focus } label: { Label("Edit categories", systemImage: "tag") }.glassButton()
                 }
-                Button { page = .focus } label: { Label("Edit categories", systemImage: "tag") }.glassButton()
+                card("Where the time went", x.scopeName) { AppsPanel(f: f, cfg: s.config, names: s.names, icon: model.icon) }
             }
-            card("Where the time went", x.scopeName) { AppsPanel(f: f, cfg: s.config, names: s.names, icon: model.icon) }
         }
     }
 
-    func balance(_ name: String, _ v: Double, _ of: Double, _ c: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+    func balance(_ cat: String, _ v: Double, _ of: Double) -> some View {
+        let c = cat == "focus" ? accent : cat == "distraction" ? Color(nsColor: orange) : Color.secondary.opacity(0.6)
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
             Circle().fill(c).frame(width: 8, height: 8)
-            Text(name).font(.system(size: 12)).foregroundColor(.secondary)
+            Text(catName(cat)).font(.system(size: 12)).foregroundColor(subtle)
             Text("\(Int((v / max(1, of) * 100).rounded()))%").font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-            Text(hm(v)).font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary)
+            Text(hm(v)).font(.system(size: 11).monospacedDigit()).foregroundColor(subtle)
         }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder func activity(_ x: DashData) -> some View {
         let f = x.fig
         if f.withDetail == 0 {
-            hint("No per-hour data in this range yet.")
+            card("When you work", "average minutes per hour") { noDetail(x, "clock", "hourly data") }
         } else {
             let pk = f.hours.firstIndex(of: f.hours.max() ?? 0) ?? 0
             VStack(alignment: .leading, spacing: 16) {
@@ -1425,7 +1664,7 @@ struct DashboardView: View {
     @ViewBuilder func history(_ x: DashData) -> some View {
         Group {
             if x.all.isEmpty {
-                hint("No data yet.")
+                noData().padding(12)
             } else if x.month {  // a sortable native table: sticky header, click a column to sort
                 Table(x.rows.sorted(using: daySort), sortOrder: $daySort) {
                     TableColumn("Month", value: \DashRow.date) { Text($0.long) }
@@ -1457,16 +1696,18 @@ struct DashboardView: View {
                     let day = cal.date(byAdding: .day, value: i, to: model.now)!, k = keyFmt.string(from: day), on = s.leave.contains(k)
                     HStack(spacing: 10) {
                         Image(systemName: on ? symName("beach.umbrella.fill", "sun.max.fill") : "calendar")
-                            .foregroundColor(on ? Color(nsColor: orange) : .secondary).frame(width: 20)
+                            .foregroundColor(on ? Color(nsColor: orange) : subtle).frame(width: 20)
                         Text(fmt.string(from: day)).font(.system(size: 13, weight: i == 0 ? .semibold : .regular))
-                        if i == 0 { Text("Today").font(.system(size: 10, weight: .semibold)).foregroundColor(accent).padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(accent.opacity(0.13))) }
-                        if isWeekend(day) { Text("weekend").font(.system(size: 11)).foregroundColor(.secondary) }
+                        if i == 0 {
+                            Text("Today").font(.system(size: 10, weight: .semibold)).foregroundColor(Color(nsColor: blueInk))
+                                .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(accent.opacity(0.13)))
+                        }
+                        if isWeekend(day) { Text("weekend").font(.system(size: 11)).foregroundColor(subtle) }
                         Spacer()
                         Toggle("Leave on \(fmt.string(from: day))", isOn: Binding(get: { on }, set: { _ in model.toggleLeave(k) }))
                             .toggleStyle(.switch).labelsHidden().controlSize(.small).fixedSize()
                     }
-                    .padding(.vertical, 7)
-                    .opacity(i < 0 && !on ? 0.75 : 1)
+                    .padding(.vertical, 7)  // past days stay full strength: dimming the text would drop it below 4.5:1
                     if i < 21 { Rectangle().fill(hairline).frame(height: 1) }
                 }
             }
@@ -1478,24 +1719,24 @@ struct DashboardView: View {
         let cat = { (id: String) in s.config.focus.contains(id) ? "focus" : s.config.distraction.contains(id) ? "distraction" : "neutral" }
         return card("Your apps", "most used first") {
             if recent.apps.isEmpty {
-                hint("No per-app data yet.")
+                emptyState("scope", "No apps to tag yet", "The apps you use show up here, most used first, once \(brandName) has recorded a day of per-app time.")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(recent.apps.prefix(30))) { a in
+                        let name = s.names[a.id] ?? a.id.split(separator: ".").last.map(String.init) ?? a.id
                         HStack(spacing: 12) {
                             Group {
-                                if let i = model.icon(a.id) { Image(nsImage: i).resizable() } else { Image(systemName: "app.dashed").resizable().foregroundColor(.secondary) }
+                                if let i = model.icon(a.id) { Image(nsImage: i).resizable() } else { Image(systemName: "app.dashed").resizable().foregroundColor(subtle) }
                             }
                             .frame(width: 22, height: 22)
+                            .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(s.names[a.id] ?? a.id.split(separator: ".").last.map(String.init) ?? a.id).font(.system(size: 13)).lineLimit(1)
-                                Text(hm(a.secs)).font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary)
+                                Text(name).font(.system(size: 13)).lineLimit(1)
+                                Text(hm(a.secs)).font(.system(size: 11).monospacedDigit()).foregroundColor(subtle)
                             }
                             Spacer(minLength: 8)
-                            Picker("Category", selection: Binding(get: { cat(a.id) }, set: { model.setCategory(a.id, $0) })) {
-                                Text("Focus").tag("focus")
-                                Text("Neutral").tag("neutral")
-                                Text("Distraction").tag("distraction")
+                            Picker("Category for \(name)", selection: Binding(get: { cat(a.id) }, set: { model.setCategory(a.id, $0) })) {
+                                ForEach(["focus", "neutral", "distraction"], id: \.self) { Text(catName($0)).tag($0) }
                             }
                             .pickerStyle(.segmented).labelsHidden().fixedSize()
                         }
@@ -1511,8 +1752,8 @@ struct DashboardView: View {
 
     @ViewBuilder func hero(_ s: Store, _ x: DashData, wide: Bool) -> some View {
         let gh = s.config.goalHours, t = x.all[x.all.count - 1]
-        let today = TodayCard(secs: t.secs, goal: Double(gh * 3600), goalHours: gh, leave: t.off)
-        let week = WeekCard(secs: x.week, goal: x.weekGoal, goalHours: gh * max(1, 5 - x.weekLeave), leave: x.weekLeave)
+        let today = toHistory(TodayCard(secs: t.secs, goal: Double(gh * 3600), goalHours: gh, leave: t.off))
+        let week = toHistory(WeekCard(secs: x.week, goal: x.weekGoal, goalHours: gh * max(1, 5 - x.weekLeave), leave: x.weekLeave))
         if wide {
             HStack(spacing: 16) { today; week }.fixedSize(horizontal: false, vertical: true)
         } else {
@@ -1520,28 +1761,37 @@ struct DashboardView: View {
         }
     }
 
+    /// Today and This week open the day-by-day table behind them, like the tiles.
+    func toHistory<V: View>(_ card: V) -> some View {
+        Button { page = .history } label: { card.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .help("Open History (⌘4)")
+            .accessibilityHint("Opens History")
+    }
+
     func tiles(_ s: Store, _ x: DashData, cols: Int) -> some View {
         let f = x.fig, nD = f.withDetail, gh = s.config.goalHours, dataHint = "\(nD) of \(x.scope.count) days with app data"
         var list = [
+            // opens: each number links to the page with the detail behind it
             TileData(id: "streak", symbol: symName("flame.fill", "calendar"), label: "Goal streak", value: "\(x.streak) day\(x.streak == 1 ? "" : "s")",
-                     hint: "\(x.hit) of \(x.weekdays) weekdays at \(gh)h in range"),
+                     hint: "\(x.hit) of \(x.weekdays) weekdays at \(gh)h in range", opens: .history),
             TileData(id: "avg", symbol: "speedometer", label: "Average per active weekday", value: hm(f.average),
-                     hint: "\(f.avgDays) active weekdays · weekends counted in the total", chip: x.chips["avg"]),
-            TileData(id: "total", symbol: "sum", label: "Total", value: hm(f.total), hint: x.scopeName, chip: x.chips["total"]),
+                     hint: "\(f.avgDays) active weekdays · weekends counted in the total", chip: x.chips["avg"], opens: .history),
+            TileData(id: "total", symbol: "sum", label: "Total", value: hm(f.total), hint: x.scopeName, chip: x.chips["total"], opens: .history),
             TileData(id: "block", symbol: "timer", label: "Longest focus block", value: nD > 0 ? hm(Double(f.best)) : "–",
-                     hint: nD > 0 ? "\(f.bestDay.map { dayMonth.string(from: $0) } ?? "") · gaps under 5 min" : "needs app data", chip: x.chips["block"]),
+                     hint: nD > 0 ? "\(f.bestDay.map { dayMonth.string(from: $0) } ?? "") · gaps under 5 min" : "needs app data", chip: x.chips["block"], opens: .activity),
             TileData(id: "switch", symbol: "arrow.left.arrow.right", label: "App switches per hour", value: f.switchesPerHour.map { String(format: "%.1f", $0) } ?? "–",
-                     hint: nD > 0 ? dataHint : "needs app data", chip: x.chips["switch"]),
+                     hint: nD > 0 ? dataHint : "needs app data", chip: x.chips["switch"], opens: .activity),
         ]
         if let share = f.focusShare {
             list.append(TileData(id: "focus", symbol: "scope", label: "Focus share", value: "\(Int((share * 100).rounded()))%",
-                                 hint: "\(Int((f.distraction / f.appSecs * 100).rounded()))% distraction · \(dataHint)", chip: x.chips["focus"], points: true))
+                                 hint: "\(Int((f.distraction / f.appSecs * 100).rounded()))% distraction · \(dataHint)", chip: x.chips["focus"], points: true, opens: .apps))
         }
         let rows = stride(from: 0, to: list.count, by: cols).map { Array(list[$0..<min($0 + cols, list.count)]) }
         let help = "Last \(range.days ?? 0) full days vs the \(range.days ?? 0) days before them (today not counted)"
         return VStack(spacing: 16) {
             ForEach(rows.indices, id: \.self) { i in
-                HStack(alignment: .top, spacing: 16) { ForEach(rows[i]) { TileView(t: $0, chipHelp: help) } }
+                HStack(alignment: .top, spacing: 16) { ForEach(rows[i]) { TileView(t: $0, chipHelp: help) { page = $0 } } }
                     .fixedSize(horizontal: false, vertical: true)  // tiles in a row share one height
             }
         }
@@ -1557,6 +1807,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var store = Store()
     var loadError: String?
     var lastError: String?
+    var lastRead: Date?  // last refresh that read Screen Time without an error
     var days = 3650  // first refresh backfills everything macOS still has; later ones only need the recent week
     var todaySpan: (Date, Date)?
     var todayPaused: TimeInterval = 0  // paused time between today's first and last activity
@@ -1569,7 +1820,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     override init() {
         super.init()
         dash.icon = { [weak self] in self?.icon($0) }
-        dash.setPaused = { [weak self] in self?.setPaused($0) }
+        dash.refresh = { [weak self] in self?.fix(.retry) }
+        dash.fix = { [weak self] in self?.fix($0) }
+        dash.setPaused = { [weak self] on in
+            self?.setPaused(on)
+            announce(on ? "Tracking paused" : "Tracking resumed")
+        }
         dash.toggleLeave = { [weak self] in self?.toggleLeave($0) }
         dash.setCategory = { [weak self] in self?.setCategory($0, $1) }
         dash.setConfig = { [weak self] change in
@@ -1588,6 +1844,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         NSApp.mainMenu = main
         let nc = UNUserNotificationCenter.current()
         nc.delegate = self
+        // every repeating alert carries a one-click way to stop it
+        nc.setNotificationCategories(Set([("break", "Turn off break reminders"), ("summary", "Turn off daily summary")].map {
+            UNNotificationCategory(identifier: $0.0, actions: [UNNotificationAction(identifier: "off", title: $0.1, options: [])], intentIdentifiers: [])
+        }))
         nc.requestAuthorization(options: [.alert, .sound]) { ok, _ in DispatchQueue.main.async { self.notifOK = ok; self.render() } }
         refresh()
         Timer.scheduledTimer(withTimeInterval: refreshSecs, repeats: true) { [weak self] _ in self?.refresh() }
@@ -1600,10 +1860,20 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         done([.banner, .sound])  // otherwise banners are suppressed while our own window is frontmost
     }
 
-    func notify(_ title: String, _ body: String) {
+    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        let off = r.actionIdentifier == "off", cat = r.notification.request.content.categoryIdentifier
+        DispatchQueue.main.async {
+            if off && cat == "break" { self.store.config.breakMins = 0; self.saveRender() }
+            if off && cat == "summary" { self.store.config.summaryHour = 0; self.saveRender() }
+            done()
+        }
+    }
+
+    func notify(_ title: String, _ body: String, category: String = "") {
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
+        c.categoryIdentifier = category
         c.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
@@ -1612,7 +1882,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         if store.pausedAt != nil || store.leave.contains(keyFmt.string(from: Date())) { block = Block(); return }  // paused or on leave: not working, so no break reminders and a fresh block on resume
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         if breakTick(&block, idle: idle, now: Date(), mins: store.config.breakMins), notifOK == true, let st = block.start {
-            notify("Time for a break", "You've been going for \(Int(Date().timeIntervalSince(st) / 60)) minutes. Stand up, stretch, look away for 5.")
+            notify("Time for a break", "You've been going for \(Int(Date().timeIntervalSince(st) / 60)) minutes. Stand up, stretch, look away for 5.", category: "break")
         }
     }
 
@@ -1628,7 +1898,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             store.state["summaryDay"] = tk
             let d = store.detail[tk]
             let top = (d?.apps.sorted { $0.value > $1.value }.prefix(3).map { "\(name($0.key)) \(hm(Double($0.value)))" } ?? []).joined(separator: ", ")
-            notify("Today: \(hm(secs)) of \(cfg.goalHours)h", [top.isEmpty ? nil : "Top: " + top, d.map { "Longest block \(hm(Double($0.longest)))" }].compactMap { $0 }.joined(separator: " · "))
+            notify("Today: \(hm(secs)) of \(cfg.goalHours)h", [top.isEmpty ? nil : "Top: " + top, d.map { "Longest block \(hm(Double($0.longest)))" }].compactMap { $0 }.joined(separator: " · "),
+                   category: "summary")
         }
     }
 
@@ -1663,6 +1934,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             alerts()
             try saveStore(store)
             lastError = nil
+            lastRead = Date()
         } catch {
             lastError = error.localizedDescription
         }
@@ -1707,6 +1979,36 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     func saveRender() {
         if loadError == nil { try? saveStore(store) }
         render()
+    }
+
+    /// What is wrong right now, in words, with its fix. nil when everything works.
+    func issue() -> Issue? {
+        if loadError != nil {
+            return Issue(title: "\(brandName) can't open its history",
+                         detail: "\((histPath as NSString).abbreviatingWithTildeInPath) can't be read, so \(brandName) won't save over it and lose your days. Move the file somewhere else and reopen \(brandName) to start a new history.",
+                         fix: .showHistory)
+        }
+        guard let e = lastError else { return nil }
+        switch fixFor(e) {
+        case .fullDiskAccess:
+            return Issue(title: "\(brandName) can't read Screen Time",
+                         detail: "macOS only shares Screen Time with apps that have Full Disk Access. Add \(brandName) under Privacy & Security → Full Disk Access. Until then the figures here stay as they were.",
+                         fix: .fullDiskAccess)
+        case .export: return Issue(title: "The CSV wasn't saved", detail: sentence(e), fix: .export)
+        default: return Issue(title: "\(brandName) couldn't update", detail: sentence(e) + " It tries again every minute.", fix: .retry)
+        }
+    }
+
+    func fix(_ f: Fix) {
+        switch f {
+        case .fullDiskAccess: NSWorkspace.shared.open(fdaURL)
+        case .notifications: NSWorkspace.shared.open(notificationsURL)
+        case .export: exportCSV()
+        case .showHistory: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: histPath)])
+        case .retry:
+            refresh()
+            announce(issue().map { $0.title } ?? "Updated")
+        }
     }
 
     // MARK: menu
@@ -1828,17 +2130,25 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let secs = Double(store.days[tk] ?? 0), goal = Double(cfg.goalHours * 3600), d = store.detail[tk]
         let paused = store.pausedAt.map { Date(timeIntervalSince1970: $0) }, onLeave = store.leave.contains(tk)
         renderButton(secs: secs, goal: goal, paused: paused != nil, onLeave: onLeave)
+        let iss = issue()
+        if let i = iss, i != dash.issue, window?.isVisible == true { announce(i.title) }  // a new problem while the dashboard is up
         dash.store = store  // the dashboard window, if open, follows along
         dash.now = now
+        dash.lastRead = lastRead
+        dash.issue = iss
+        dash.notificationsOff = notifOK == false
 
         var lines: [NSMenuItem] = []  // warnings first: a fresh install opens in the Full Disk Access state, and the fix must not sit below the card
-        if let e = lastError {
-            // sqlite3 reports a TCC denial as "unable to open database" / "authorization denied"
-            let fda = ["unable to open", "authoriz", "not permitted"].contains { e.contains($0) }
-            lines.append(mi(fda ? "Needs Full Disk Access" : "Error: \(e)", image: sym("exclamationmark.triangle")))
-            if fda { lines.append(mi("Open Full Disk Access settings…", image: sym("gearshape")) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!) }) }
+        if let i = iss {  // the same words and fix as the dashboard banner
+            let head = mi(i.title, image: sym("exclamationmark.triangle"))
+            head.toolTip = i.detail
+            lines.append(head)
+            lines.append(mi(i.fix.label + "…", image: sym(i.fix.symbol)) { self.fix(i.fix) })
         }
-        if notifOK == false { lines.append(mi("Notifications are off (System Settings → Notifications)", image: sym("bell.slash"))) }
+        if notifOK == false {
+            lines.append(mi("Notifications are off", image: sym("bell.slash")))
+            lines.append(mi(Fix.notifications.label + "…", image: sym(Fix.notifications.symbol)) { self.fix(.notifications) })
+        }
         if !lines.isEmpty { lines.append(.separator()) }
         let head = NSMenuItem(), hv = NSHostingView(rootView: HeaderView(h: header(now: now, secs: secs, onLeave: onLeave, paused: paused, d: d)))
         hv.frame = NSRect(origin: .zero, size: hv.fittingSize)
@@ -1901,9 +2211,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let url = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop/screen_time_history.csv")
         do {
             try (rows.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+            if lastError?.hasPrefix(exportFailed) == true { lastError = nil; render() }
             NSWorkspace.shared.activateFileViewerSelecting([url])
+            announce("Saved \(url.lastPathComponent) to the Desktop")
         } catch {
-            lastError = "CSV export failed: \(error.localizedDescription)"
+            lastError = "\(exportFailed): \(error.localizedDescription)"
             render()
         }
     }
