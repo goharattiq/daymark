@@ -14,9 +14,17 @@ trap 'rm -rf "$TMP"' EXIT
 swiftc -O -target "$(uname -m)-apple-macos12.0" main.swift snapshot.swift -o "$TMP/Daymark"
 "$TMP/Daymark" --test
 
-# Widget extension: WidgetKit needs macOS 14. Without -e _NSExtensionMain it crashes on launch inside ExtensionFoundation.
-swiftc -O -target "$(uname -m)-apple-macos14.0" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
-  widget.swift snapshot.swift -o "$TMP/DaymarkWidget"
+# Widget extension: WidgetKit needs macOS 14 and a toolchain that ships its SDK. The compile attempt is the test: if it fails, the app is still
+# built, without the widget (compiler errors stay visible, so a real error in widget.swift is readable).
+# Without -e _NSExtensionMain the extension crashes on launch inside ExtensionFoundation.
+if swiftc -O -target "$(uname -m)-apple-macos14.0" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
+    widget.swift snapshot.swift -o "$TMP/DaymarkWidget"; then
+  WIDGET=yes
+  echo "Widget: DaymarkWidget.appex"
+else
+  WIDGET=
+  echo "Widget: skipped (needs the macOS 14 SDK: Xcode or Command Line Tools 15+)"
+fi
 
 # App icon: AppIcon.icon is a layered Icon Composer document. actool (full Xcode 26+) turns it into Assets.car, which macOS 26+
 # renders as glass with dark, tinted and clear variants, plus a flat AppIcon.icns for older systems.
@@ -60,10 +68,11 @@ cat > "$APP/Contents/Info.plist" <<EOF
 EOF
 
 # The widget extension lives in PlugIns. It is sandboxed (WidgetKit requires it) and may only read Daymark's data folder, where the app writes widget.json.
-WIDGET="$APP/Contents/PlugIns/DaymarkWidget.appex"
-mkdir -p "$WIDGET/Contents/MacOS"
-mv "$TMP/DaymarkWidget" "$WIDGET/Contents/MacOS/DaymarkWidget"
-cat > "$WIDGET/Contents/Info.plist" <<EOF
+if [ -n "$WIDGET" ]; then
+  APPEX="$APP/Contents/PlugIns/DaymarkWidget.appex"
+  mkdir -p "$APPEX/Contents/MacOS"
+  mv "$TMP/DaymarkWidget" "$APPEX/Contents/MacOS/DaymarkWidget"
+  cat > "$APPEX/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -82,7 +91,7 @@ cat > "$WIDGET/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-cat > "$TMP/widget.entitlements" <<'EOF'
+  cat > "$TMP/widget.entitlements" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -93,10 +102,11 @@ cat > "$TMP/widget.entitlements" <<'EOF'
 </dict>
 </plist>
 EOF
-# sign inside out, and without --deep: the extension carries its own entitlements, the app does not
-codesign --force -s "${SIGN_ID:--}" --entitlements "$TMP/widget.entitlements" "$WIDGET"
+  # sign inside out, and without --deep: the extension carries its own entitlements, the app does not
+  codesign --force -s "${SIGN_ID:--}" --entitlements "$TMP/widget.entitlements" "$APPEX"
+fi
 codesign --force -s "${SIGN_ID:--}" "$APP"
-# register the app and its widget now, so the gallery lists it without waiting for LaunchServices to notice
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
-pluginkit -a "$WIDGET"
+# register the app and its widget now, so the gallery lists it without waiting for LaunchServices to notice; best effort, the build is already done
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" || echo "Warning: lsregister failed; open Daymark once to register it"
+[ -z "$WIDGET" ] || pluginkit -a "$APP/Contents/PlugIns/DaymarkWidget.appex" || echo "Warning: pluginkit failed; open Daymark once, wait a few seconds and search for the widget again"
 echo "Built: $APP"
