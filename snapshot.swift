@@ -33,6 +33,7 @@ struct Face: Equatable {
     var goal: String    // "of 8h"; "" on leave or with no snapshot
     var frac: Double?   // secs / goal, may exceed 1; nil = no ring (leave)
     var done: Bool      // goal reached: green ring
+    var reached: Bool   // the line shown is the goal-reached line: green, semibold
     var line: String    // the status line
     var asOf: String?   // "as of 2:31 PM"; nil when stale or never read
     var spoken: String  // VoiceOver label
@@ -48,38 +49,38 @@ func face(_ s: Snapshot?, now: Date, time: (Date) -> String) -> Face {
         let m = Int(hours) / 60
         var parts: [String] = []
         if f.hours != "Leave" { parts.append("\(m / 60) hours \(m % 60) minutes" + (goalHours.map { " of \($0) hours" } ?? "")) }
-        parts.append(f.line)
+        parts.append(f.line.replacingOccurrences(of: " ✓", with: ""))  // VoiceOver would read the tick as "check mark"
         if let a = f.asOf { parts.append("As of " + a.dropFirst("as of ".count)) }
         return parts.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ") + "."
     }
     func make(_ f: Face, hours: Double, goalHours: Int?) -> Face { var f = f; f.spoken = spoken(f, hours: hours, goalHours: goalHours); return f }
 
-    guard let s = s else { return make(Face(hours: "0h 00m", goal: "", frac: 0, done: false, line: staleLine, asOf: nil, spoken: ""), hours: 0, goalHours: nil) }
+    guard let s = s else { return make(Face(hours: "0h 00m", goal: "", frac: 0, done: false, reached: false, line: staleLine, asOf: nil, spoken: ""), hours: 0, goalHours: nil) }
     let goal = Double(s.goalHours) * 3600, today = s.day == keyFmt.string(from: now)
-    let asOf = today ? s.asOf.map { "as of " + at($0) } : nil
+    // a read from an earlier day (Screen Time unreadable since before midnight) would sit beside today's date as if it were today's
+    let asOf = today ? s.asOf.flatMap { keyFmt.string(from: Date(timeIntervalSince1970: $0)) == keyFmt.string(from: now) ? "as of " + at($0) : nil } : nil
     // the figures: today's, or none once the day has rolled over (yesterday's hours are never shown as today's)
     var f: Face
-    if !today { f = Face(hours: "0h 00m", goal: "of \(s.goalHours)h", frac: 0, done: false, line: staleLine, asOf: nil, spoken: "") }
-    else if s.leave { f = Face(hours: "Leave", goal: "", frac: nil, done: false, line: "", asOf: asOf, spoken: "") }
-    else { f = Face(hours: hm(s.secs), goal: "of \(s.goalHours)h", frac: goal > 0 ? s.secs / goal : 0, done: s.secs >= goal, line: "", asOf: asOf, spoken: "") }
+    if !today { f = Face(hours: "0h 00m", goal: "of \(s.goalHours)h", frac: 0, done: false, reached: false, line: staleLine, asOf: nil, spoken: "") }
+    else if s.leave { f = Face(hours: "Leave", goal: "", frac: nil, done: false, reached: false, line: "", asOf: asOf, spoken: "") }
+    else { f = Face(hours: hm(s.secs), goal: "of \(s.goalHours)h", frac: goal > 0 ? s.secs / goal : 0, done: s.secs >= goal, reached: false, line: "", asOf: asOf, spoken: "") }
     let shown = today && !s.leave ? s.secs : 0
 
     if let p = s.problem { f.line = p }
     else if !today { f.line = staleLine }
     else if s.leave { f.line = "Leave day, not counted" }
     else if let p = s.pausedAt { f.line = "Paused since " + at(p) }
-    else if f.done { f.line = "Goal reached ✓" }
+    else if f.done { f.line = "Goal reached ✓"; f.reached = true }
     else if let fin = s.finish {
         f.line = keyFmt.string(from: Date(timeIntervalSince1970: fin)) == s.day ? "Goal around " + at(fin) : "Not on pace for \(s.goalHours)h today"
     } else { f.line = "Estimate after 30 min" }
     return make(f, hours: shown, goalHours: s.goalHours)
 }
 
-/// State changes (day, goal, pause, leave, problem, goal reached) reload the widget at once; figures at most every 5 minutes.
-func needsReload(_ old: Snapshot?, _ new: Snapshot, lastReload: Date?, now: Date) -> Bool {
+/// Only state changes (day, goal, pause, leave, problem, goal reached) reload the widget at once. Figures (secs, finish, asOf) change every
+/// minute, so they ride the widget's own 15-minute refresh and stay within WidgetKit's daily reload budget.
+func needsReload(_ old: Snapshot?, _ new: Snapshot) -> Bool {
     guard let old = old else { return true }
-    if old == new { return false }
-    if old.day != new.day || old.goalHours != new.goalHours || old.pausedAt != new.pausedAt || old.leave != new.leave || old.problem != new.problem
-        || (old.secs >= Double(old.goalHours) * 3600) != (new.secs >= Double(new.goalHours) * 3600) { return true }
-    return lastReload.map { now.timeIntervalSince($0) >= 300 } ?? true
+    return old.day != new.day || old.goalHours != new.goalHours || old.pausedAt != new.pausedAt || old.leave != new.leave || old.problem != new.problem
+        || (old.secs >= Double(old.goalHours) * 3600) != (new.secs >= Double(new.goalHours) * 3600)
 }

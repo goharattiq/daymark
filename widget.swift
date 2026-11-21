@@ -28,7 +28,7 @@ struct DayEntry: TimelineEntry {
 
 struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> DayEntry {
-        DayEntry(date: Date(), face: Face(hours: "5h 07m", goal: "of 8h", frac: 5.12 / 8, done: false, line: "Goal around 5:40 PM", asOf: nil,
+        DayEntry(date: Date(), face: Face(hours: "5h 07m", goal: "of 8h", frac: 5.12 / 8, done: false, reached: false, line: "Goal around 5:40 PM", asOf: nil,
                                           spoken: "5 hours 7 minutes of 8 hours. Goal around 5:40 PM."))
     }
 
@@ -81,8 +81,8 @@ struct WidgetView: View {
             if !face.goal.isEmpty { Text(face.goal).font(.subheadline).foregroundStyle(.secondary) }
             Spacer(minLength: 4)
             Text(face.line)
-                .font(.caption.weight(face.done ? .semibold : .regular))
-                .foregroundStyle(face.done ? AnyShapeStyle(goalInk) : AnyShapeStyle(.secondary))
+                .font(.caption.weight(face.reached ? .semibold : .regular))
+                .foregroundStyle(face.reached ? AnyShapeStyle(goalInk) : AnyShapeStyle(.secondary))
                 .lineLimit(2).minimumScaleFactor(0.85)
             if let asOf = face.asOf { Text(asOf).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
         }

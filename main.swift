@@ -472,14 +472,15 @@ func selfTest() {
     let base = Snapshot(day: "2026-10-01", secs: 5 * 3600 + 7 * 60, goalHours: 8, finish: ep(t(1, 17, 40)), pausedAt: nil, leave: false, problem: nil, asOf: ep(now))
     check(decodeSnapshot(try! JSONEncoder().encode(base)) == base && decodeSnapshot(Data("{\"day\":".utf8)) == nil, "snapshot round-trip, garbage is nil")
     let fc = face(base, now: now, time: tf)
-    check(fc == Face(hours: "5h 07m", goal: "of 8h", frac: (5 * 3600 + 7 * 60) / 28800.0, done: false, line: "Goal around 5:40 PM", asOf: "as of 2:31 PM",
+    check(fc == Face(hours: "5h 07m", goal: "of 8h", frac: (5 * 3600 + 7 * 60) / 28800.0, done: false, reached: false, line: "Goal around 5:40 PM", asOf: "as of 2:31 PM",
                      spoken: "5 hours 7 minutes of 8 hours. Goal around 5:40 PM. As of 2:31 PM."), "on pace face \(fc)")
     var sn = base
     sn.finish = nil; check(face(sn, now: now, time: tf).line == "Estimate after 30 min", "no estimate yet")
     sn.finish = ep(t(2, 0, 30)); check(face(sn, now: now, time: tf).line == "Not on pace for 8h today", "estimate after midnight")
     sn = base; sn.secs = 9 * 3600
     let over = face(sn, now: now, time: tf)
-    check(over.done && over.line == "Goal reached ✓" && over.frac! > 1, "past the goal")
+    check(over.done && over.reached && over.line == "Goal reached ✓" && over.frac! > 1, "past the goal")
+    check(over.spoken.contains("Goal reached.") && !over.spoken.contains("✓"), "VoiceOver doesn't read the tick: \(over.spoken)")
     sn = base; sn.pausedAt = ep(t(1, 13, 10)); check(face(sn, now: now, time: tf).line == "Paused since 1:10 PM", "paused")
     sn.leave = true
     let lv = face(sn, now: now, time: tf)
@@ -487,19 +488,31 @@ func selfTest() {
     sn = base; sn.day = "2026-09-30"
     let st = face(sn, now: now, time: tf)
     check(st.hours == "0h 00m" && st.frac == 0 && st.line == "Daymark hasn't updated today" && st.asOf == nil, "yesterday's hours never shown as today's")
-    check(face(nil, now: now, time: tf) == Face(hours: "0h 00m", goal: "", frac: 0, done: false, line: "Daymark hasn't updated today", asOf: nil,
+    check(face(nil, now: now, time: tf) == Face(hours: "0h 00m", goal: "", frac: 0, done: false, reached: false, line: "Daymark hasn't updated today", asOf: nil,
                                                  spoken: "0 hours 0 minutes. Daymark hasn't updated today."), "no snapshot")
     sn = base; sn.problem = "Daymark can't read Screen Time"
     check(face(sn, now: now, time: tf).line == "Daymark can't read Screen Time" && face(sn, now: now, time: tf).hours == "5h 07m", "problem keeps today's hours")
     sn.day = "2026-09-30"; check(face(sn, now: now, time: tf).line == "Daymark can't read Screen Time", "problem beats stale")
-    // reloads: state changes at once, figures at most every 5 minutes
+    // the goal-reached styling follows the line shown, not the ring: a warning must never look like success
+    sn = base; sn.secs = 9 * 3600; sn.pausedAt = ep(t(1, 13, 10))
+    let pausedOver = face(sn, now: now, time: tf)
+    check(pausedOver.done && !pausedOver.reached && pausedOver.line == "Paused since 1:10 PM", "paused after the goal isn't styled as reached")
+    sn = base; sn.secs = 9 * 3600; sn.problem = "Daymark can't read Screen Time"
+    let problemOver = face(sn, now: now, time: tf)
+    check(problemOver.done && !problemOver.reached && problemOver.line == "Daymark can't read Screen Time", "a problem after the goal isn't styled as reached")
+    // an "as of" time from an earlier day is never shown beside today's date
+    sn = base; sn.problem = "Daymark can't read Screen Time"; sn.asOf = ep(t(1, 14, 31).addingTimeInterval(-86400))
+    let oldRead = face(sn, now: now, time: tf)
+    check(oldRead.asOf == nil && oldRead.line == "Daymark can't read Screen Time", "yesterday's read has no as-of time")
+    // reloads: only on state changes; figures ride the widget's own 15-minute refresh
     var nx = base; nx.secs += 60; nx.asOf = ep(now) + 60
-    check(needsReload(nil, base, lastReload: nil, now: now) && !needsReload(base, base, lastReload: now, now: now), "first reload, no change")
-    check(!needsReload(base, nx, lastReload: now, now: now.addingTimeInterval(299)) && needsReload(base, nx, lastReload: now, now: now.addingTimeInterval(300)), "figures throttled to 5 min")
+    check(needsReload(nil, base) && !needsReload(base, base), "first reload, no change")
+    nx.finish = ep(t(1, 18, 0))
+    check(!needsReload(base, nx), "figure-only changes (secs, finish, asOf) leave it to the widget's own refresh")
     let changes: [(inout Snapshot) -> Void] = [{ $0.goalHours = 7 }, { $0.pausedAt = 1 }, { $0.leave = true }, { $0.problem = "x" }, { $0.day = "2026-10-02" }, { $0.secs = 8 * 3600 }]
     for change in changes {
         var c = base; change(&c)
-        check(needsReload(base, c, lastReload: now, now: now.addingTimeInterval(1)), "state change reloads at once: \(c)")
+        check(needsReload(base, c), "state change reloads at once: \(c)")
     }
     check(widgetProblem(nil) == nil && widgetProblem(Issue(title: "Daymark can't read Screen Time", detail: "", fix: .fullDiskAccess)) == "Daymark can't read Screen Time"
           && widgetProblem(Issue(title: "The CSV wasn't saved", detail: "", fix: .export)) == nil, "export failures stay off the widget")
@@ -1840,7 +1853,6 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var todaySpan: (Date, Date)?
     var todayPaused: TimeInterval = 0  // paused time between today's first and last activity
     var lastSnapshot: Snapshot?  // what widget.json last held
-    var lastReload: Date?  // when the widget was last told to reload
     var lastWriteError: String?  // the widget.json write failure already logged, so a persistent one isn't logged every refresh
     var block = Block()
     var notifOK: Bool?  // nil until the permission prompt is answered
@@ -2258,9 +2270,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             lastWriteError = msg
             return
         }
-        if needsReload(lastSnapshot, new, lastReload: lastReload, now: now) {
+        if needsReload(lastSnapshot, new) {
             WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
-            lastReload = now
         }
         lastSnapshot = new
     }
