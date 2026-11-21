@@ -179,7 +179,7 @@ SIGN_ID="Apple Development: …" sh build.sh
 
 **🧪 Self-check only**
 ```bash
-swiftc -O main.swift -o /tmp/Daymark
+swiftc -O main.swift snapshot.swift -o /tmp/Daymark
 /tmp/Daymark --test   # prints "ok"
 ```
 
@@ -267,6 +267,7 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 | File | Role |
 |---|---|
 | `main.swift` | The whole app: the Screen Time reader, the history store, the menu bar item and menu, and the SwiftUI dashboard. Also holds the `--test` self-check. |
+| `snapshot.swift` | The widget snapshot format and what the widget shows, compiled into the app and the widget. |
 | `build.sh` | Compiles, runs the self-check, compiles the icon, and bundles and signs `Daymark.app`. |
 | `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `main.swift` draws, so keep the two in step. |
 | `docs/` | README images. |

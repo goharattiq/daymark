@@ -9,7 +9,7 @@ TMP="${TMPDIR:-/tmp}/daymark-build.$$"
 mkdir -p "$TMP/icon"
 trap 'rm -rf "$TMP"' EXIT
 
-swiftc -O -target "$(uname -m)-apple-macos12.0" main.swift -o "$TMP/Daymark"
+swiftc -O -target "$(uname -m)-apple-macos12.0" main.swift snapshot.swift -o "$TMP/Daymark"
 "$TMP/Daymark" --test
 
 # App icon: AppIcon.icon is a layered Icon Composer document. actool (full Xcode 26+) turns it into Assets.car, which macOS 26+

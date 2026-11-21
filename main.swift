@@ -89,13 +89,6 @@ func saveStore(_ s: Store) throws {
 
 struct Seg { var start: Date, end: Date, app: String }
 
-let keyFmt: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    return f
-}()
-
 func readRows(days: Int) throws -> [Seg] {
     // Date's reference date is the Mac 2001 epoch, same as ZSTARTDATE
     let cutoff = Int(Date().addingTimeInterval(-Double(days) * 86400).timeIntervalSinceReferenceDate)
@@ -197,11 +190,6 @@ func merge(_ s: inout Store, totals: [String: Double], detail: [String: Detail])
         if t + 60 >= old, let d = detail[k] { s.detail[k] = d }
         s.days[k] = max(old, t)
     }
-}
-
-func hm(_ secs: Double) -> String {
-    let m = Int(secs) / 60
-    return "\(m / 60)h " + String(format: "%02dm", m % 60)
 }
 
 func hms(_ secs: Int) -> String { String(format: "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60) }
@@ -477,6 +465,41 @@ func selfTest() {
     check(fixFor("Error: unable to open database file") == .fullDiskAccess && fixFor("authorization denied") == .fullDiskAccess
           && fixFor(exportFailed + ": Operation not permitted") == .export && fixFor("database is locked") == .retry, "error kinds pick the right fix")
     check(sentence("Disk full.") == "Disk full." && sentence("Disk full") == "Disk full." && catName("neutral") == "Neutral", "copy helpers")
+    // widget snapshot and face. t(1, h, m) is 1 Oct 2026; tf formats like the menu but fixed to en_US
+    let tf: (Date) -> String = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "h:mm a"; return f.string(from: $0) }
+    let now = t(1, 14, 31), ep = { (d: Date) in d.timeIntervalSince1970 }
+    let base = Snapshot(day: "2026-10-01", secs: 5 * 3600 + 7 * 60, goalHours: 8, finish: ep(t(1, 17, 40)), pausedAt: nil, leave: false, problem: nil, asOf: ep(now))
+    check(decodeSnapshot(try! JSONEncoder().encode(base)) == base && decodeSnapshot(Data("{\"day\":".utf8)) == nil, "snapshot round-trip, garbage is nil")
+    let fc = face(base, now: now, time: tf)
+    check(fc == Face(hours: "5h 07m", goal: "of 8h", frac: (5 * 3600 + 7 * 60) / 28800.0, done: false, line: "Goal around 5:40 PM", asOf: "as of 2:31 PM",
+                     spoken: "5 hours 7 minutes of 8 hours. Goal around 5:40 PM. As of 2:31 PM."), "on pace face \(fc)")
+    var sn = base
+    sn.finish = nil; check(face(sn, now: now, time: tf).line == "Estimate after 30 min", "no estimate yet")
+    sn.finish = ep(t(2, 0, 30)); check(face(sn, now: now, time: tf).line == "Not on pace for 8h today", "estimate after midnight")
+    sn = base; sn.secs = 9 * 3600
+    let over = face(sn, now: now, time: tf)
+    check(over.done && over.line == "Goal reached ✓" && over.frac! > 1, "past the goal")
+    sn = base; sn.pausedAt = ep(t(1, 13, 10)); check(face(sn, now: now, time: tf).line == "Paused since 1:10 PM", "paused")
+    sn.leave = true
+    let lv = face(sn, now: now, time: tf)
+    check(lv.hours == "Leave" && lv.goal == "" && lv.frac == nil && lv.line == "Leave day, not counted", "leave beats paused, no ring")
+    sn = base; sn.day = "2026-09-30"
+    let st = face(sn, now: now, time: tf)
+    check(st.hours == "0h 00m" && st.frac == 0 && st.line == "Daymark hasn't updated today" && st.asOf == nil, "yesterday's hours never shown as today's")
+    check(face(nil, now: now, time: tf) == Face(hours: "0h 00m", goal: "", frac: 0, done: false, line: "Daymark hasn't updated today", asOf: nil,
+                                                 spoken: "0 hours 0 minutes. Daymark hasn't updated today."), "no snapshot")
+    sn = base; sn.problem = "Daymark can't read Screen Time"
+    check(face(sn, now: now, time: tf).line == "Daymark can't read Screen Time" && face(sn, now: now, time: tf).hours == "5h 07m", "problem keeps today's hours")
+    sn.day = "2026-09-30"; check(face(sn, now: now, time: tf).line == "Daymark can't read Screen Time", "problem beats stale")
+    // reloads: state changes at once, figures at most every 5 minutes
+    var nx = base; nx.secs += 60; nx.asOf = ep(now) + 60
+    check(needsReload(nil, base, lastReload: nil, now: now) && !needsReload(base, base, lastReload: now, now: now), "first reload, no change")
+    check(!needsReload(base, nx, lastReload: now, now: now.addingTimeInterval(299)) && needsReload(base, nx, lastReload: now, now: now.addingTimeInterval(300)), "figures throttled to 5 min")
+    let changes: [(inout Snapshot) -> Void] = [{ $0.goalHours = 7 }, { $0.pausedAt = 1 }, { $0.leave = true }, { $0.problem = "x" }, { $0.day = "2026-10-02" }, { $0.secs = 8 * 3600 }]
+    for change in changes {
+        var c = base; change(&c)
+        check(needsReload(base, c, lastReload: now, now: now.addingTimeInterval(1)), "state change reloads at once: \(c)")
+    }
     print("ok")
 }
 
