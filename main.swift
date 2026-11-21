@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UserNotifications
+import WidgetKit
 
 let brandName = "Daymark"
 let daysBack = 7
@@ -500,6 +501,8 @@ func selfTest() {
         var c = base; change(&c)
         check(needsReload(base, c, lastReload: now, now: now.addingTimeInterval(1)), "state change reloads at once: \(c)")
     }
+    check(widgetProblem(nil) == nil && widgetProblem(Issue(title: "Daymark can't read Screen Time", detail: "", fix: .fullDiskAccess)) == "Daymark can't read Screen Time"
+          && widgetProblem(Issue(title: "The CSV wasn't saved", detail: "", fix: .export)) == nil, "export failures stay off the widget")
     print("ok")
 }
 
@@ -829,6 +832,8 @@ let exportFailed = "CSV export failed"
 func needsFullDiskAccess(_ e: String) -> Bool { ["unable to open", "authoriz", "not permitted", "Full Disk Access"].contains { e.contains($0) } }
 /// Which fix an error message needs. Export first: a failed CSV write can also say "not permitted", but the Screen Time read is fine.
 func fixFor(_ e: String) -> Fix { e.hasPrefix(exportFailed) ? .export : needsFullDiskAccess(e) ? .fullDiskAccess : .retry }
+/// What the widget says is wrong: the issue's title while the figures are stale. A failed export leaves them current, so it stays off.
+func widgetProblem(_ i: Issue?) -> String? { i.flatMap { $0.stale ? $0.title : nil } }
 /// One full stop at the end, whether or not the system message brought its own.
 func sentence(_ s: String) -> String { s.hasSuffix(".") ? s : s + "." }
 
@@ -1834,6 +1839,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var days = 3650  // first refresh backfills everything macOS still has; later ones only need the recent week
     var todaySpan: (Date, Date)?
     var todayPaused: TimeInterval = 0  // paused time between today's first and last activity
+    var lastSnapshot: Snapshot?  // what widget.json last held
+    var lastReload: Date?  // when the widget was last told to reload
     var block = Block()
     var notifOK: Bool?  // nil until the permission prompt is answered
     var window: NSWindow?
@@ -2219,6 +2226,31 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let menu = NSMenu()
         for l in lines { menu.addItem(l) }
         item.menu = menu
+        publishSnapshot(now: now)
+    }
+
+    // MARK: widget
+
+    func snapshot(now: Date) -> Snapshot {
+        let day = keyFmt.string(from: now), secs = Double(store.days[day] ?? 0), goal = Double(store.config.goalHours * 3600)
+        return Snapshot(day: day, secs: secs, goalHours: store.config.goalHours,
+                        finish: projectedFinish(secs: secs, goal: goal, span: todaySpan, paused: todayPaused)?.timeIntervalSince1970,
+                        pausedAt: store.pausedAt, leave: store.leave.contains(day), problem: widgetProblem(issue()),
+                        asOf: lastRead?.timeIntervalSince1970)
+    }
+
+    /// Writes widget.json when it changed (even while history.js can't be read: the widget then says so) and reloads the widget when needsReload says to.
+    func publishSnapshot(now: Date) {
+        let new = snapshot(now: now)
+        guard new != lastSnapshot else { return }
+        let enc = JSONEncoder()
+        enc.outputFormatting = .sortedKeys
+        guard let data = try? enc.encode(new), (try? data.write(to: URL(fileURLWithPath: dataDir + "/" + snapshotFile), options: .atomic)) != nil else { return }
+        if needsReload(lastSnapshot, new, lastReload: lastReload, now: now) {
+            WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+            lastReload = now
+        }
+        lastSnapshot = new
     }
 
     // MARK: actions
@@ -2271,6 +2303,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
 
     // launching the app again (Spotlight/Finder) opens the dashboard instead of doing nothing
+    // daymark://dashboard (the widget's tap target) opens the dashboard, also when it launches the app
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if urls.contains(where: { $0.scheme == "daymark" }) { openDashboard() }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openDashboard()
         return false

@@ -47,6 +47,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleVersion</key><string>3</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleURLTypes</key>
+  <array><dict><key>CFBundleURLName</key><string>Daymark</string><key>CFBundleURLSchemes</key><array><string>daymark</string></array></dict></array>
 </dict>
 </plist>
 EOF
