@@ -89,7 +89,7 @@ flowchart LR
 
 ## 🚀 Ignition Sequence
 
-**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon
+**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon · optional: a toolchain with the macOS 14 SDK (Xcode or Command Line Tools 15+) for the desktop widget; without it the app still builds, just without the widget
 
 ```bash
 # 1 ── Build: runs the self-check, bundles ~/Applications/Daymark.app, quits any running copy
@@ -264,7 +264,7 @@ swiftc -O main.swift snapshot.swift -o /tmp/Daymark
 | Access resets after every rebuild | The build is ad-hoc signed, and a new signature can drop the grant. Build with `SIGN_ID` set to a stable codesigning identity. |
 | No break reminders or summary | Allow notifications in System Settings → Notifications → Daymark. Use **Send test notification** in the menu's Break reminder submenu to check. |
 | Today looks a few minutes behind | That's normal. macOS writes Screen Time data with a short delay. |
-| Widget isn't in the gallery | Open Daymark once, wait a few seconds, then search for it again. The widget needs macOS 14 or later. After a rebuild, run `sh build.sh` again to re-register it. |
+| Widget isn't in the gallery | Open Daymark once, wait a few seconds, then search for it again. The widget needs macOS 14 or later. If it disappears after a rebuild, open Daymark once, wait a few seconds and search again. |
 
 <details>
 <summary><b>▶ Upgrading from Clocked or Screen Time Bar</b></summary>
@@ -289,7 +289,7 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 | `widget.swift` | The WidgetKit extension: reads `widget.json` and draws the small widget. |
 | `build.sh` | Compiles, runs the self-check, compiles the icon and the widget, and bundles, signs and registers `Daymark.app`. |
 | `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `main.swift` draws, so keep the two in step. |
-| `docs/` | README images. |
+| `docs/` | README images, plus the design and plan for each feature. |
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:1D4FA8,50:2A78D6,100:4D9CF6&height=140&section=footer&text=Clock%20out%20on%20time%20%E2%8F%B1%EF%B8%8F&fontSize=26&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer" />
 
