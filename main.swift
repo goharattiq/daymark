@@ -1841,6 +1841,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var todayPaused: TimeInterval = 0  // paused time between today's first and last activity
     var lastSnapshot: Snapshot?  // what widget.json last held
     var lastReload: Date?  // when the widget was last told to reload
+    var lastWriteError: String?  // the widget.json write failure already logged, so a persistent one isn't logged every refresh
     var block = Block()
     var notifOK: Bool?  // nil until the permission prompt is answered
     var window: NSWindow?
@@ -2245,7 +2246,18 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         guard new != lastSnapshot else { return }
         let enc = JSONEncoder()
         enc.outputFormatting = .sortedKeys
-        guard let data = try? enc.encode(new), (try? data.write(to: URL(fileURLWithPath: dataDir + "/" + snapshotFile), options: .atomic)) != nil else { return }
+        do {
+            // a fresh install fails its first read before saveStore ever creates the folder, and that is when the widget most needs its problem line
+            try FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
+            try enc.encode(new).write(to: URL(fileURLWithPath: dataDir + "/" + snapshotFile), options: .atomic)
+            lastWriteError = nil
+        } catch {
+            // Deliberately not an Issue: a widget file isn't worth a banner. Logged (once per distinct message, not every refresh) so a widget that never updates can be diagnosed.
+            let msg = error.localizedDescription
+            if msg != lastWriteError { NSLog("\(brandName): couldn't write \(snapshotFile): \(msg)") }
+            lastWriteError = msg
+            return
+        }
         if needsReload(lastSnapshot, new, lastReload: lastReload, now: now) {
             WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
             lastReload = now
@@ -2302,12 +2314,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
 
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
 
-    // launching the app again (Spotlight/Finder) opens the dashboard instead of doing nothing
     // daymark://dashboard (the widget's tap target) opens the dashboard, also when it launches the app
     func application(_ application: NSApplication, open urls: [URL]) {
         if urls.contains(where: { $0.scheme == "daymark" }) { openDashboard() }
     }
 
+    // launching the app again (Spotlight/Finder) opens the dashboard instead of doing nothing
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openDashboard()
         return false
