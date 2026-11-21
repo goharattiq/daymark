@@ -264,7 +264,7 @@ swiftc -O main.swift snapshot.swift -o /tmp/Daymark
 | Access resets after every rebuild | The build is ad-hoc signed, and a new signature can drop the grant. Build with `SIGN_ID` set to a stable codesigning identity. |
 | No break reminders or summary | Allow notifications in System Settings → Notifications → Daymark. Use **Send test notification** in the menu's Break reminder submenu to check. |
 | Today looks a few minutes behind | That's normal. macOS writes Screen Time data with a short delay. |
-| Widget isn't in the gallery | Open Daymark once, wait a few seconds, then search for it again. The widget needs macOS 14 or later. If it disappears after a rebuild, open Daymark once, wait a few seconds and search again. |
+| Widget isn't in the gallery | Open Daymark once, wait a few seconds, then search again. If it disappears after a rebuild, do the same. The widget needs macOS 14 or later. |
 
 <details>
 <summary><b>▶ Upgrading from Clocked or Screen Time Bar</b></summary>
