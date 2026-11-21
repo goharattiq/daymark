@@ -6,11 +6,17 @@ set -e
 cd "$(dirname "$0")"
 APP="$HOME/Applications/Daymark.app"
 TMP="${TMPDIR:-/tmp}/daymark-build.$$"
+VERSION=1.2   # the app and its widget extension must carry the same version, so it is set once here
+BUILD=3
 mkdir -p "$TMP/icon"
 trap 'rm -rf "$TMP"' EXIT
 
 swiftc -O -target "$(uname -m)-apple-macos12.0" main.swift snapshot.swift -o "$TMP/Daymark"
 "$TMP/Daymark" --test
+
+# Widget extension: WidgetKit needs macOS 14. Without -e _NSExtensionMain it crashes on launch inside ExtensionFoundation.
+swiftc -O -target "$(uname -m)-apple-macos14.0" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
+  widget.swift snapshot.swift -o "$TMP/DaymarkWidget"
 
 # App icon: AppIcon.icon is a layered Icon Composer document. actool (full Xcode 26+) turns it into Assets.car, which macOS 26+
 # renders as glass with dark, tinted and clear variants, plus a flat AppIcon.icns for older systems.
@@ -31,7 +37,7 @@ rm -rf "$APP" "$HOME/Applications/Clocked.app" "$HOME/Applications/Screen Time B
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 mv "$TMP/Daymark" "$APP/Contents/MacOS/Daymark"
 cp "$TMP"/icon/* "$APP/Contents/Resources/"
-cat > "$APP/Contents/Info.plist" <<'EOF'
+cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -43,8 +49,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.2</string>
-  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleURLTypes</key>
@@ -52,5 +58,45 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+
+# The widget extension lives in PlugIns. It is sandboxed (WidgetKit requires it) and may only read Daymark's data folder, where the app writes widget.json.
+WIDGET="$APP/Contents/PlugIns/DaymarkWidget.appex"
+mkdir -p "$WIDGET/Contents/MacOS"
+mv "$TMP/DaymarkWidget" "$WIDGET/Contents/MacOS/DaymarkWidget"
+cat > "$WIDGET/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.goharattiq.screentimebar.widget</string>
+  <key>CFBundleName</key><string>DaymarkWidget</string>
+  <key>CFBundleDisplayName</key><string>Daymark</string>
+  <key>CFBundleExecutable</key><string>DaymarkWidget</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSExtension</key>
+  <dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>
+</dict>
+</plist>
+EOF
+cat > "$TMP/widget.entitlements" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key><true/>
+  <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+  <array><string>/Library/Application Support/Screen Time Bar/</string></array>
+</dict>
+</plist>
+EOF
+# sign inside out, and without --deep: the extension carries its own entitlements, the app does not
+codesign --force -s "${SIGN_ID:--}" --entitlements "$TMP/widget.entitlements" "$WIDGET"
 codesign --force -s "${SIGN_ID:--}" "$APP"
+# register the app and its widget now, so the gallery lists it without waiting for LaunchServices to notice
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
+pluginkit -a "$WIDGET"
 echo "Built: $APP"
