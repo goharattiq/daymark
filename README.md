@@ -89,7 +89,7 @@ flowchart LR
 
 ## 🚀 Ignition Sequence
 
-**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon
+**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon · optional: a toolchain with the macOS 14 SDK (Xcode or Command Line Tools 15+) for the desktop widget; without it the app still builds, just without the widget
 
 ```bash
 # 1 ── Build: runs the self-check, bundles ~/Applications/Daymark.app, quits any running copy
@@ -156,6 +156,22 @@ The range picker at the top of each page covers 7, 14 or 30 days, all days, or t
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 
+## 🧩 Desktop widget
+
+A small widget puts today on your desktop or in Notification Center.
+
+| It shows | Detail |
+|---|---|
+| **Today's hours** | Against your goal, with a ring and its percentage. The ring turns green, with a check mark in the text, once the goal is reached. |
+| **Status line** | The same estimate the menu shows, such as "Goal around 5:40 PM", or why Daymark can't update. |
+| **As of time** | When Daymark last read Screen Time. The widget shows the last known hours and never counts forward on its own. |
+
+**Add it:** right-click the desktop, choose **Edit Widgets…**, search for **Daymark** and add the small widget. Click it to open the dashboard.
+
+It needs macOS 14 or later. The widget updates about every 15 minutes, and sooner when the goal is reached, tracking is paused or the day changes, so read the "as of" time for how fresh it is. The menu bar stays live.
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
 ## 🛠️ Command Deck
 
 <table>
@@ -179,7 +195,7 @@ SIGN_ID="Apple Development: …" sh build.sh
 
 **🧪 Self-check only**
 ```bash
-swiftc -O main.swift -o /tmp/Daymark
+swiftc -O main.swift snapshot.swift -o /tmp/Daymark
 /tmp/Daymark --test   # prints "ok"
 ```
 
@@ -201,6 +217,7 @@ swiftc -O main.swift -o /tmp/Daymark
 | **Glass** | `glassEffect` (Liquid Glass) on macOS 26+ · materials and `NSVisualEffectView` before |
 | **Data** | the system `sqlite3`, read-only, on `knowledgeC.db` · JSON in `history.js` |
 | **Breaks** | `CGEventSource` input idle time, checked every 30 s |
+| **Widget** | WidgetKit small widget in an app extension, reading a JSON snapshot the app writes to Application Support |
 | **Alerts** | `UserNotifications`: break, goal reached, daily summary |
 | **Build** | `swiftc` · `actool` for the layered icon (`iconutil` without Xcode) · `codesign` (ad-hoc, or `SIGN_ID`) |
 | **Quality** | a built-in `--test` self-check that runs before every build |
@@ -247,6 +264,7 @@ swiftc -O main.swift -o /tmp/Daymark
 | Access resets after every rebuild | The build is ad-hoc signed, and a new signature can drop the grant. Build with `SIGN_ID` set to a stable codesigning identity. |
 | No break reminders or summary | Allow notifications in System Settings → Notifications → Daymark. Use **Send test notification** in the menu's Break reminder submenu to check. |
 | Today looks a few minutes behind | That's normal. macOS writes Screen Time data with a short delay. |
+| Widget isn't in the gallery | Open Daymark once, wait a few seconds, then search again. If it disappears after a rebuild, do the same. The widget needs macOS 14 or later. |
 
 <details>
 <summary><b>▶ Upgrading from Clocked or Screen Time Bar</b></summary>
@@ -267,9 +285,11 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 | File | Role |
 |---|---|
 | `main.swift` | The whole app: the Screen Time reader, the history store, the menu bar item and menu, and the SwiftUI dashboard. Also holds the `--test` self-check. |
-| `build.sh` | Compiles, runs the self-check, compiles the icon, and bundles and signs `Daymark.app`. |
+| `snapshot.swift` | The widget snapshot format and what the widget shows, compiled into the app and the widget. |
+| `widget.swift` | The WidgetKit extension: reads `widget.json` and draws the small widget. |
+| `build.sh` | Compiles, runs the self-check, compiles the icon and the widget, and bundles, signs and registers `Daymark.app`. |
 | `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `main.swift` draws, so keep the two in step. |
-| `docs/` | README images. |
+| `docs/` | README images, plus the design and plan for each feature. |
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:1D4FA8,50:2A78D6,100:4D9CF6&height=140&section=footer&text=Clock%20out%20on%20time%20%E2%8F%B1%EF%B8%8F&fontSize=26&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer" />
 

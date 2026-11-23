@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UserNotifications
+import WidgetKit
 
 let brandName = "Daymark"
 let daysBack = 7
@@ -88,13 +89,6 @@ func saveStore(_ s: Store) throws {
 // MARK: - Data pipeline
 
 struct Seg { var start: Date, end: Date, app: String }
-
-let keyFmt: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    return f
-}()
 
 func readRows(days: Int) throws -> [Seg] {
     // Date's reference date is the Mac 2001 epoch, same as ZSTARTDATE
@@ -197,11 +191,6 @@ func merge(_ s: inout Store, totals: [String: Double], detail: [String: Detail])
         if t + 60 >= old, let d = detail[k] { s.detail[k] = d }
         s.days[k] = max(old, t)
     }
-}
-
-func hm(_ secs: Double) -> String {
-    let m = Int(secs) / 60
-    return "\(m / 60)h " + String(format: "%02dm", m % 60)
 }
 
 func hms(_ secs: Int) -> String { String(format: "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60) }
@@ -477,6 +466,56 @@ func selfTest() {
     check(fixFor("Error: unable to open database file") == .fullDiskAccess && fixFor("authorization denied") == .fullDiskAccess
           && fixFor(exportFailed + ": Operation not permitted") == .export && fixFor("database is locked") == .retry, "error kinds pick the right fix")
     check(sentence("Disk full.") == "Disk full." && sentence("Disk full") == "Disk full." && catName("neutral") == "Neutral", "copy helpers")
+    // widget snapshot and face. t(1, h, m) is 1 Oct 2026; tf formats like the menu but fixed to en_US
+    let tf: (Date) -> String = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "h:mm a"; return f.string(from: $0) }
+    let now = t(1, 14, 31), ep = { (d: Date) in d.timeIntervalSince1970 }
+    let base = Snapshot(day: "2026-10-01", secs: 5 * 3600 + 7 * 60, goalHours: 8, finish: ep(t(1, 17, 40)), pausedAt: nil, leave: false, problem: nil, asOf: ep(now))
+    check(decodeSnapshot(try! JSONEncoder().encode(base)) == base && decodeSnapshot(Data("{\"day\":".utf8)) == nil, "snapshot round-trip, garbage is nil")
+    let fc = face(base, now: now, time: tf)
+    check(fc == Face(hours: "5h 07m", goal: "of 8h", frac: (5 * 3600 + 7 * 60) / 28800.0, done: false, reached: false, line: "Goal around 5:40 PM", asOf: "as of 2:31 PM",
+                     spoken: "5 hours 7 minutes of 8 hours. Goal around 5:40 PM. As of 2:31 PM."), "on pace face \(fc)")
+    var sn = base
+    sn.finish = nil; check(face(sn, now: now, time: tf).line == "Estimate after 30 min", "no estimate yet")
+    sn.finish = ep(t(2, 0, 30)); check(face(sn, now: now, time: tf).line == "Not on pace for 8h today", "estimate after midnight")
+    sn = base; sn.secs = 9 * 3600
+    let over = face(sn, now: now, time: tf)
+    check(over.done && over.reached && over.line == "Goal reached ✓" && over.frac! > 1, "past the goal")
+    check(over.spoken.contains("Goal reached.") && !over.spoken.contains("✓"), "VoiceOver doesn't read the tick: \(over.spoken)")
+    sn = base; sn.pausedAt = ep(t(1, 13, 10)); check(face(sn, now: now, time: tf).line == "Paused since 1:10 PM", "paused")
+    sn.leave = true
+    let lv = face(sn, now: now, time: tf)
+    check(lv.hours == "Leave" && lv.goal == "" && lv.frac == nil && lv.line == "Leave day, not counted", "leave beats paused, no ring")
+    sn = base; sn.day = "2026-09-30"
+    let st = face(sn, now: now, time: tf)
+    check(st.hours == "0h 00m" && st.frac == 0 && st.line == "Daymark hasn't updated today" && st.asOf == nil, "yesterday's hours never shown as today's")
+    check(face(nil, now: now, time: tf) == Face(hours: "0h 00m", goal: "", frac: 0, done: false, reached: false, line: "Daymark hasn't updated today", asOf: nil,
+                                                 spoken: "0 hours 0 minutes. Daymark hasn't updated today."), "no snapshot")
+    sn = base; sn.problem = "Daymark can't read Screen Time"
+    check(face(sn, now: now, time: tf).line == "Daymark can't read Screen Time" && face(sn, now: now, time: tf).hours == "5h 07m", "problem keeps today's hours")
+    sn.day = "2026-09-30"; check(face(sn, now: now, time: tf).line == "Daymark can't read Screen Time", "problem beats stale")
+    // the goal-reached styling follows the line shown, not the ring: a warning must never look like success
+    sn = base; sn.secs = 9 * 3600; sn.pausedAt = ep(t(1, 13, 10))
+    let pausedOver = face(sn, now: now, time: tf)
+    check(pausedOver.done && !pausedOver.reached && pausedOver.line == "Paused since 1:10 PM", "paused after the goal isn't styled as reached")
+    sn = base; sn.secs = 9 * 3600; sn.problem = "Daymark can't read Screen Time"
+    let problemOver = face(sn, now: now, time: tf)
+    check(problemOver.done && !problemOver.reached && problemOver.line == "Daymark can't read Screen Time", "a problem after the goal isn't styled as reached")
+    // an "as of" time from an earlier day is never shown beside today's date
+    sn = base; sn.problem = "Daymark can't read Screen Time"; sn.asOf = ep(t(1, 14, 31).addingTimeInterval(-86400))
+    let oldRead = face(sn, now: now, time: tf)
+    check(oldRead.asOf == nil && oldRead.line == "Daymark can't read Screen Time", "yesterday's read has no as-of time")
+    // reloads: only on state changes; figures ride the widget's own 15-minute refresh
+    var nx = base; nx.secs += 60; nx.asOf = ep(now) + 60
+    check(needsReload(nil, base) && !needsReload(base, base), "first reload, no change")
+    nx.finish = ep(t(1, 18, 0))
+    check(!needsReload(base, nx), "figure-only changes (secs, finish, asOf) leave it to the widget's own refresh")
+    let changes: [(inout Snapshot) -> Void] = [{ $0.goalHours = 7 }, { $0.pausedAt = 1 }, { $0.leave = true }, { $0.problem = "x" }, { $0.day = "2026-10-02" }, { $0.secs = 8 * 3600 }]
+    for change in changes {
+        var c = base; change(&c)
+        check(needsReload(base, c), "state change reloads at once: \(c)")
+    }
+    check(widgetProblem(nil) == nil && widgetProblem(Issue(title: "Daymark can't read Screen Time", detail: "", fix: .fullDiskAccess)) == "Daymark can't read Screen Time"
+          && widgetProblem(Issue(title: "The CSV wasn't saved", detail: "", fix: .export)) == nil, "export failures stay off the widget")
     print("ok")
 }
 
@@ -806,6 +845,8 @@ let exportFailed = "CSV export failed"
 func needsFullDiskAccess(_ e: String) -> Bool { ["unable to open", "authoriz", "not permitted", "Full Disk Access"].contains { e.contains($0) } }
 /// Which fix an error message needs. Export first: a failed CSV write can also say "not permitted", but the Screen Time read is fine.
 func fixFor(_ e: String) -> Fix { e.hasPrefix(exportFailed) ? .export : needsFullDiskAccess(e) ? .fullDiskAccess : .retry }
+/// What the widget says is wrong: the issue's title while the figures are stale. A failed export leaves them current, so it stays off.
+func widgetProblem(_ i: Issue?) -> String? { i.flatMap { $0.stale ? $0.title : nil } }
 /// One full stop at the end, whether or not the system message brought its own.
 func sentence(_ s: String) -> String { s.hasSuffix(".") ? s : s + "." }
 
@@ -1811,6 +1852,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var days = 3650  // first refresh backfills everything macOS still has; later ones only need the recent week
     var todaySpan: (Date, Date)?
     var todayPaused: TimeInterval = 0  // paused time between today's first and last activity
+    var lastSnapshot: Snapshot?  // what widget.json last held
+    var lastWriteError: String?  // the widget.json write failure already logged, so a persistent one isn't logged every refresh
     var block = Block()
     var notifOK: Bool?  // nil until the permission prompt is answered
     var window: NSWindow?
@@ -2196,6 +2239,41 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let menu = NSMenu()
         for l in lines { menu.addItem(l) }
         item.menu = menu
+        publishSnapshot(now: now)
+    }
+
+    // MARK: widget
+
+    func snapshot(now: Date) -> Snapshot {
+        let day = keyFmt.string(from: now), secs = Double(store.days[day] ?? 0), goal = Double(store.config.goalHours * 3600)
+        return Snapshot(day: day, secs: secs, goalHours: store.config.goalHours,
+                        finish: projectedFinish(secs: secs, goal: goal, span: todaySpan, paused: todayPaused)?.timeIntervalSince1970,
+                        pausedAt: store.pausedAt, leave: store.leave.contains(day), problem: widgetProblem(issue()),
+                        asOf: lastRead?.timeIntervalSince1970)
+    }
+
+    /// Writes widget.json when it changed (even while history.js can't be read: the widget then says so) and reloads the widget when needsReload says to.
+    func publishSnapshot(now: Date) {
+        let new = snapshot(now: now)
+        guard new != lastSnapshot else { return }
+        let enc = JSONEncoder()
+        enc.outputFormatting = .sortedKeys
+        do {
+            // a fresh install fails its first read before saveStore ever creates the folder, and that is when the widget most needs its problem line
+            try FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
+            try enc.encode(new).write(to: URL(fileURLWithPath: dataDir + "/" + snapshotFile), options: .atomic)
+            lastWriteError = nil
+        } catch {
+            // Deliberately not an Issue: a widget file isn't worth a banner. Logged (once per distinct message, not every refresh) so a widget that never updates can be diagnosed.
+            let msg = error.localizedDescription
+            if msg != lastWriteError { NSLog("\(brandName): couldn't write \(snapshotFile): \(msg)") }
+            lastWriteError = msg
+            return
+        }
+        if needsReload(lastSnapshot, new) {
+            WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+        }
+        lastSnapshot = new
     }
 
     // MARK: actions
@@ -2246,6 +2324,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     }
 
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
+
+    // daymark://dashboard (the widget's tap target) opens the dashboard, also when it launches the app
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if urls.contains(where: { $0.scheme == "daymark" }) { openDashboard() }
+    }
 
     // launching the app again (Spotlight/Finder) opens the dashboard instead of doing nothing
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
