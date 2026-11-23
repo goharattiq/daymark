@@ -7,7 +7,7 @@
 <img src="docs/icon.png" width="96" alt="Daymark app icon" />
 
 <a href="https://git.io/typing-svg">
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=20&duration=3000&pause=800&color=2A78D6&center=true&vCenter=true&width=720&lines=%E2%8F%B1%EF%B8%8F+A+goal+ring+that+fills+in+your+menu+bar;%F0%9F%AA%9F+A+Liquid+Glass+dashboard+with+a+sidebar;%F0%9F%94%92+No+account%2C+no+network%3A+it+stays+on+your+Mac" alt="Typing tagline" />
+  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=20&duration=3000&pause=800&color=2A78D6&center=true&vCenter=true&width=720&lines=%E2%8F%B1%EF%B8%8F+A+goal+ring+that+fills+in+your+menu+bar;%F0%9F%AA%9F+A+Liquid+Glass+dashboard+with+a+sidebar;%F0%9F%A7%A9+Today%27s+hours+in+a+desktop+widget;%F0%9F%94%92+No+account%2C+no+network%3A+it+stays+on+your+Mac" alt="Typing tagline" />
 </a>
 
 <br/>
@@ -21,6 +21,7 @@
 </p>
 <p>
 <img src="https://img.shields.io/badge/Liquid_Glass-macOS_26%2B-5AC8FA?style=flat-square" />
+<img src="https://img.shields.io/badge/WidgetKit-macOS_14%2B-FF9F0A?style=flat-square" />
 <img src="https://img.shields.io/badge/dependencies-none-2EA44F?style=flat-square" />
 <img src="https://img.shields.io/badge/data-stays_on_your_Mac-555555?style=flat-square" />
 <img src="https://img.shields.io/badge/self--check-built_in-0CA30C?style=flat-square" />
@@ -34,10 +35,12 @@
 ## 📡 Transmission
 
 > **Daymark** reads the foreground app time that macOS already records for Screen Time and turns it into a
-> **workday tracker**: today against your daily goal in the menu bar, and a glass dashboard with your daily and
-> monthly history.
+> **workday tracker**: today against your daily goal in the menu bar and on a desktop widget, and a glass dashboard
+> with your daily and monthly history.
 
 There's no account, no server and no network. Everything stays on your Mac.
+
+<sub>Screenshots use made-up sample data.</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
@@ -53,11 +56,14 @@ There's no account, no server and no network. Everything stays on your Mac.
 | ⏱️ **Menu bar ring** | Fills toward your daily goal, next to today's time. Changes to a check mark when the goal is reached, and to a pause or leave symbol while tracking is off. |
 | 📋 **Summary card** | The menu opens on today against the goal with a projected finish time, the last 7 days, your top apps and today's longest focus block. |
 | 🪟 **Glass dashboard** | A native SwiftUI window with a floating sidebar and Liquid Glass cards on macOS 26 and later. It updates live with the menu and follows light and dark mode. |
+| 🧩 **Desktop widget** | Today's hours, the goal ring and the finish estimate on your desktop or in Notification Center (macOS 14 and later). Click it to open the dashboard. |
 | 📈 **Change chips** | Tiles carry a chip comparing the last 7, 14 or 30 full days with the days before them. A chip is green when the change helps and orange when it doesn't, so *more* app switches show orange. |
 | 🎯 **Focus vs distraction** | Tag apps from the menu or the dashboard sidebar. The dashboard shows your focus share and colours the app breakdown by category. |
 | ☕️ **Break reminders** | Based on real keyboard and mouse idle time. A gap of 5 minutes counts as a break. Each reminder and daily summary has a **Turn off** button on the notification itself. |
 | 🏖️ **Pause & leave days** | Pause tracking for the rest of today, or mark leave days (from a week back to three weeks ahead). Leave days are left out of every figure. |
 | 📤 **CSV export** | One click puts your full history on the Desktop. |
+| 🩺 **Says what's wrong** | When Daymark can't read Screen Time, the menu and a banner on every dashboard page say why and offer the fix as a button. |
+| ♿ **Keyboard & VoiceOver** | ⌘1 to ⌘4 switch pages and ⌘R refreshes. VoiceOver reads chart columns, app rows and category pickers, and animations follow Reduce Motion. |
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 
@@ -83,6 +89,9 @@ flowchart LR
     IDLE --> NOTE["🔔 Break · goal · summary<br/>notifications"]
     CTRL --> NOTE
     CTRL --> CSV["📤 CSV on the Desktop"]
+    CTRL -->|on change| SNAP[("🧾 widget.json<br/>today's snapshot")]
+    SNAP -->|read-only, sandboxed| WIDGET["🧩 Desktop widget<br/>WidgetKit extension"]
+    WIDGET -.->|"daymark://dashboard"| DASH
 ```
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
@@ -112,13 +121,64 @@ Then grant access and, optionally, open it at login:
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 
+## 📋 The Menu
+
+<table>
+<tr><td width="380" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/menu-dark.png">
+  <img width="360" alt="The Daymark menu: today's 5h 08m of an 8h goal with a progress bar and the line On pace to reach 8h around 7:20 PM, a 7-day bar chart with a leave day, the top four apps coloured by focus, distraction or neutral, longest block, app switches and this week, then the menu items" src="docs/menu-light.png">
+</picture>
+
+</td><td valign="top">
+
+Click the ring in the menu bar. The menu opens on a summary card:
+
+- **Today** against the goal, with a progress bar and when you're on pace to reach it
+- **Last 7 days** as bars against the goal line, with leave days marked
+- **Top apps today**, each coloured by its focus, distraction or neutral tag
+- **Longest block**, **app switches** and **this week** so far
+
+Below the card are the same controls as the dashboard sidebar: pause for today, leave days, focus and distraction tags, the daily goal, break reminders, the daily summary, CSV export and **Open Dashboard** (⌘D).
+
+If something is wrong, such as missing Full Disk Access, the menu says so at the top with a button for the fix.
+
+</td></tr>
+</table>
+
+<img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
+
 ## 🪟 The Dashboard
 
 Open it from the menu with **Open Dashboard** (⌘D), or launch Daymark again from Spotlight or Finder. A floating glass sidebar holds the pages and the same controls as the menu bar menu, so you can work from either.
 
 <picture>
-  <img alt="The Apps page in dark mode: the sidebar on the left, the focus balance bar, and time per app coloured by focus and distraction" src="docs/dashboard-apps-dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-apps-dark.png">
+  <img alt="The Apps page for the last 30 days: the focus balance bar split into focus, distraction and neutral time, and ten apps with their icons, category, share and hours" src="docs/dashboard-apps-light.png">
 </picture>
+
+<table>
+<tr><td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-activity-dark.png">
+  <img alt="The Activity page: average minutes per hour of the day as a column chart peaking mid-afternoon, with the busiest hour named underneath and a sortable table by hour" src="docs/dashboard-activity-light.png">
+</picture>
+
+<p align="center"><b>Activity</b> · when in the day you work</p>
+
+</td><td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-history-dark.png">
+  <img alt="The History page: a sortable table of the last 30 days with hours and h:mm for each day, and leave days marked" src="docs/dashboard-history-light.png">
+</picture>
+
+<p align="center"><b>History</b> · every day or month in a table</p>
+
+</td></tr>
+</table>
 
 <table>
 <tr><td valign="top">
@@ -159,6 +219,12 @@ The range picker at the top of each page covers 7, 14 or 30 days, all days, or t
 ## 🧩 Desktop widget
 
 A small widget puts today on your desktop or in Notification Center.
+
+<p align="center">
+  <img width="230" alt="The Daymark widget in light mode: Today, 5h 08m of 8h, a ring at 64%, Goal around 7:20 PM, as of 3:42 PM" src="docs/widget-light.png">
+  &nbsp;
+  <img width="230" alt="The same widget in dark mode" src="docs/widget-dark.png">
+</p>
 
 | It shows | Detail |
 |---|---|
@@ -235,6 +301,7 @@ swiftc -O main.swift snapshot.swift -o /tmp/Daymark
 |-------|--------|
 | **Source** | `/app/usage` in `~/Library/Application Support/Knowledge/knowledgeC.db`. Overlapping records are clipped, so the per-app, per-hour and daily figures all add up to the same total. |
 | **History** | macOS only keeps about 4 weeks of Screen Time data, so Daymark saves daily totals and per-app detail to `~/Library/Application Support/Screen Time Bar/history.js`. Months of history build up while it runs. |
+| **Widget** | The app writes today's figures to `widget.json` in the same folder when they change. The widget is sandboxed, may only read that folder, and never counts forward on its own. |
 | **Lag** | macOS writes usage a few minutes late, so totals can trail real time slightly. Break reminders use live input idle time instead, so they aren't affected. |
 | **Pause** | Pausing removes the paused time from today's totals from that moment on. The pause ends by itself at midnight, and it can't remove time that has already been counted. |
 | **Leave days** | Left out of the dashboard figures, streak, weekly target, notifications and CSV. The usage is still recorded, so un-marking a day brings it back. |
@@ -289,7 +356,7 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 | `widget.swift` | The WidgetKit extension: reads `widget.json` and draws the small widget. |
 | `build.sh` | Compiles, runs the self-check, compiles the icon and the widget, and bundles, signs and registers `Daymark.app`. |
 | `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `main.swift` draws, so keep the two in step. |
-| `docs/` | README images, plus the design and plan for each feature. |
+| `docs/` | README images (captured from the app with made-up sample data), plus the design and plan for each feature. |
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:1D4FA8,50:2A78D6,100:4D9CF6&height=140&section=footer&text=Clock%20out%20on%20time%20%E2%8F%B1%EF%B8%8F&fontSize=26&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer" />
 
