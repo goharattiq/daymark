@@ -80,8 +80,17 @@ func selfTest() {
           "chips compare full days, today left out, too-short history gives none")
     check(delta(2, 1, better: .lower)?.good == false && delta(2, 1, better: .higher)?.good == true && delta(1, 0, better: .higher) == nil
           && delta(1.002, 1, better: .higher)?.good == nil && abs((delta(0.5, 0.4, better: .higher, points: true)?.change ?? 0) - 10) < 1e-9, "delta direction and units")
-    check(fixFor("Error: unable to open database file") == .fullDiskAccess && fixFor("authorization denied") == .fullDiskAccess
-          && fixFor(exportFailed + ": Operation not permitted") == .export && fixFor("database is locked") == .retry, "error kinds pick the right fix")
+    check(fixFor(.read(.noAccess)) == .fullDiskAccess && fixFor(.history("x")) == .showHistory && fixFor(.export("Operation not permitted")) == .export
+          && fixFor(.read(.sqlite(status: 1, message: "database is locked"))) == .retry
+          && fixFor(.read(.sqlite(status: 1, message: "Error: unable to open database file"))) == .retry
+          && fixFor(.read(.launch("x"))) == .retry && fixFor(.save("x")) == .retry, "each error kind picks its fix, whatever the message says")
+    let probe = NSTemporaryDirectory() + "daymark-probe-\(getpid())"
+    FileManager.default.createFile(atPath: probe, contents: Data("x".utf8))
+    check(accessFailure(probe) == nil, "a readable file is not an access failure")
+    chmod(probe, 0)
+    check(accessFailure(probe) == .noAccess, "an unreadable file is an access failure")
+    try? FileManager.default.removeItem(atPath: probe)
+    check(AppError.read(.sqlite(status: 1, message: "")).message == "sqlite3 exited with status 1", "an empty sqlite message still says something")
     check(sentence("Disk full.") == "Disk full." && sentence("Disk full") == "Disk full." && catName("neutral") == "Neutral", "copy helpers")
     // widget snapshot and face. t(1, h, m) is 1 Oct 2026; tf formats like the menu but fixed to en_US
     let tf: (Date) -> String = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "h:mm a"; return f.string(from: $0) }

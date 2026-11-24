@@ -29,11 +29,28 @@ enum Fix: Equatable {
 
 let fdaURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 let notificationsURL = URL(string: "x-apple.systempreferences:com.apple.preference.notifications")!
-let exportFailed = "CSV export failed"
-/// sqlite3 reports a TCC denial as "unable to open database" / "authorization denied".
-func needsFullDiskAccess(_ e: String) -> Bool { ["unable to open", "authoriz", "not permitted", "Full Disk Access"].contains { e.contains($0) } }
-/// Which fix an error message needs. Export first: a failed CSV write can also say "not permitted", but the Screen Time read is fine.
-func fixFor(_ e: String) -> Fix { e.hasPrefix(exportFailed) ? .export : needsFullDiskAccess(e) ? .fullDiskAccess : .retry }
+
+/// What went wrong, by kind. The kind picks the fix; the message is only for showing.
+enum AppError: Equatable {
+    case history(String), read(ReadFailure), save(String), export(String)
+    var message: String {
+        switch self {
+        case .history(let m), .save(let m): return m
+        case .read(.noAccess): return "Full Disk Access is needed to read Screen Time"
+        case .read(.sqlite(let s, let m)): return m.isEmpty ? "sqlite3 exited with status \(s)" : m
+        case .read(.launch(let m)): return "Couldn't start sqlite3: \(m)"
+        case .export(let m): return "CSV export failed: \(m)"
+        }
+    }
+}
+func fixFor(_ e: AppError) -> Fix {
+    switch e {
+    case .history: return .showHistory
+    case .read(.noAccess): return .fullDiskAccess
+    case .export: return .export
+    default: return .retry
+    }
+}
 /// What the widget says is wrong: the issue's title while the figures are stale. A failed export leaves them current, so it stays off.
 func widgetProblem(_ i: Issue?) -> String? { i.flatMap { $0.stale ? $0.title : nil } }
 /// One full stop at the end, whether or not the system message brought its own.

@@ -4,7 +4,20 @@ import Foundation
 
 struct Seg { var start: Date, end: Date, app: String }
 
+/// Why reading Screen Time failed, by kind. Callers pick the fix from the case, never from sqlite3's wording.
+enum ReadFailure: Error, Equatable {
+    case noAccess, sqlite(status: Int32, message: String), launch(String)
+}
+
+/// `.noAccess` when macOS refuses to let this process open `path` (a Full Disk Access denial is EPERM, or EACCES for permissions).
+func accessFailure(_ path: String) -> ReadFailure? {
+    let fd = open(path, O_RDONLY)
+    if fd >= 0 { close(fd); return nil }
+    return errno == EPERM || errno == EACCES ? .noAccess : nil
+}
+
 func readRows(days: Int) throws -> [Seg] {
+    if let f = accessFailure(db) { throw f }
     // Date's reference date is the Mac 2001 epoch, same as ZSTARTDATE
     let cutoff = Int(Date().addingTimeInterval(-Double(days) * 86400).timeIntervalSinceReferenceDate)
     let q = "SELECT ZSTARTDATE, ZENDDATE, ZVALUESTRING FROM ZOBJECT WHERE ZSTREAMNAME = '/app/usage' AND ZSTARTDATE >= \(cutoff) ORDER BY ZSTARTDATE;"
@@ -13,13 +26,12 @@ func readRows(days: Int) throws -> [Seg] {
     p.arguments = ["-readonly", db, q]
     p.standardOutput = out
     p.standardError = err
-    try p.run()
+    do { try p.run() } catch { throw ReadFailure.launch(error.localizedDescription) }
     let data = out.fileHandleForReading.readDataToEndOfFile()
     let errText = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     p.waitUntilExit()
     guard p.terminationStatus == 0 else {
-        let msg = errText.trimmingCharacters(in: .whitespacesAndNewlines)
-        throw Failure(errorDescription: msg.isEmpty ? "sqlite3 failed (grant Full Disk Access?)" : msg)
+        throw ReadFailure.sqlite(status: p.terminationStatus, message: errText.trimmingCharacters(in: .whitespacesAndNewlines))
     }
     return String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { line in
         let f = line.split(separator: "|", omittingEmptySubsequences: false)

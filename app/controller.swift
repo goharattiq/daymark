@@ -11,7 +11,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)  // strong ref, or it vanishes
     var store = Store()
     var loadError: String?
-    var lastError: String?
+    var lastError: AppError?
     var lastRead: Date?  // last refresh that read Screen Time without an error
     var days = 3650  // first refresh backfills everything macOS still has; later ones only need the recent week
     var todaySpan: (Date, Date)?
@@ -124,7 +124,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     }
 
     func refresh() {  // ponytail: sqlite3 runs on the main thread, ~100ms; move to a queue if it ever lags the menu
-        if let e = loadError { lastError = e; return render() }
+        if let e = loadError { lastError = .history(e); return render() }
         rollPause()
         do {
             let segs = cut(segments(try readRows(days: days)), pauseIntervals())
@@ -142,8 +142,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             try saveStore(store)
             lastError = nil
             lastRead = Date()
+        } catch let f as ReadFailure {
+            lastError = .read(f)
         } catch {
-            lastError = error.localizedDescription
+            lastError = .save(error.localizedDescription)
         }
         render()
     }
@@ -195,8 +197,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
                          detail: "\((histPath as NSString).abbreviatingWithTildeInPath) can't be read, so \(brandName) won't save over it and lose your days. Move the file somewhere else and reopen \(brandName) to start a new history.",
                          fix: .showHistory)
         }
-        guard let e = lastError else { return nil }
-        switch fixFor(e) {
+        guard let err = lastError else { return nil }
+        let e = err.message
+        switch fixFor(err) {
         case .fullDiskAccess:
             return Issue(title: "\(brandName) can't read Screen Time",
                          detail: "macOS only shares Screen Time with apps that have Full Disk Access. Add \(brandName) under Privacy & Security → Full Disk Access. Until then the figures here stay as they were.",
@@ -296,7 +299,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         b.imagePosition = .imageLeading
         b.font = .monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
         b.title = text
-        b.toolTip = lastError.map { "\(brandName): \($0)" } ?? "\(brandName): \(hm(secs)) of \(Int(goal / 3600))h today"
+        b.toolTip = lastError.map { "\(brandName): \($0.message)" } ?? "\(brandName): \(hm(secs)) of \(Int(goal / 3600))h today"
     }
 
     func header(now: Date, secs: Double, onLeave: Bool, paused: Date?, d: Detail?) -> Header {
@@ -453,11 +456,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let url = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop/screen_time_history.csv")
         do {
             try (rows.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
-            if lastError?.hasPrefix(exportFailed) == true { lastError = nil; render() }
+            if case .export = lastError { lastError = nil; render() }
             NSWorkspace.shared.activateFileViewerSelecting([url])
             announce("Saved \(url.lastPathComponent) to the Desktop")
         } catch {
-            lastError = "\(exportFailed): \(error.localizedDescription)"
+            lastError = .export(error.localizedDescription)
             render()
         }
     }
