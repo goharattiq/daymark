@@ -66,7 +66,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             NSTimeZone.resetSystemTimeZone()
             self?.refresh()
         }
-        render()  // the status item shows at once, before the first (long, backfilling) read lands
+        render(publish: false)  // the status item shows at once, before the first (long, backfilling) read lands
         refresh()
         Timer.scheduledTimer(withTimeInterval: refreshSecs, repeats: true) { [weak self] _ in self?.refresh() }
         Timer.scheduledTimer(withTimeInterval: tickSecs, repeats: true) { [weak self] _ in self?.tick() }
@@ -372,7 +372,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         return h
     }
 
-    func render() {
+    func render(publish: Bool = true) {
         let now = Date(), tk = dayKey(now), cfg = store.config
         let secs = Double(store.days[tk] ?? 0), goal = Double(cfg.goalHours * 3600), d = store.detail[tk]
         let paused = store.pausedAt.map { Date(timeIntervalSince1970: $0) }, onLeave = store.leave.contains(tk)
@@ -443,7 +443,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let menu = NSMenu()
         for l in lines { menu.addItem(l) }
         item.menu = menu
-        publishSnapshot(now: now)
+        if publish { publishSnapshot(now: now) }
     }
 
     // MARK: widget

@@ -13,6 +13,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 swiftc -O -target "$(uname -m)-apple-macos12.0" app/*.swift snapshot.swift -o "$TMP/Daymark"
 "$TMP/Daymark" --test
+"$TMP/Daymark" --test -AppleLocale "th_TH@calendar=buddhist" >/dev/null  # day keys must stay Gregorian
 
 # Widget extension: WidgetKit needs macOS 14 and a toolchain that ships its SDK. The compile attempt is the test: if it fails, the app is still
 # built, without the widget (compiler errors stay visible, so a real error in widget.swift is readable).

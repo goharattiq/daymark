@@ -157,7 +157,8 @@ func selfTest() {
     check(dayKey(late) == "2026-10-02" && cal.component(.hour, from: late) == 4, "day key and hour follow the zone in effect now")
     let tz = aggregate([Seg(start: late, end: late.addingTimeInterval(3600), app: "A")])
     check(tz.totals.keys.sorted() == ["2026-10-02"] && tz.detail["2026-10-02"]!.hours[4] == 1800 && tz.detail["2026-10-02"]!.hours[5] == 1800, "aggregate buckets in the current zone")
-    check(dayDate("2026-10-02").map(dayKey) == "2026-10-02" && dayDate("2026-13-40") == nil && dayDate("x") == nil, "dayDate round-trips and rejects bad keys")
+    check(dayDate("2026-10-02").map { dayKey($0) } == "2026-10-02" && dayDate("2026-13-40") == nil && dayDate("x") == nil, "dayDate round-trips and rejects bad keys")
+    check(cal.identifier == .gregorian, "day keys use the Gregorian calendar whatever the user's calendar is")
     NSTimeZone.default = savedZone
     print("ok")
 }

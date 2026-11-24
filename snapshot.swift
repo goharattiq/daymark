@@ -5,25 +5,26 @@ import Foundation
 let widgetKind = "DaymarkToday"
 let snapshotFile = "widget.json"
 
-/// The calendar in the zone in effect now. `Calendar.current` follows the system zone (the app calls
-/// `NSTimeZone.resetSystemTimeZone()` when it changes), and each access returns a fresh value type, so
-/// there is no shared formatter and it is safe to use from any thread.
-var cal: Calendar { Calendar.current }
+/// A Gregorian calendar in the zone in effect now. It is always Gregorian, whatever calendar the user picked in System
+/// Settings (Buddhist, Japanese, Islamic ...): the keys stored in history.js are Gregorian "yyyy-MM-dd", and a user calendar
+/// would write 2569-11-24 or 0008-11-24 instead. The zone comes from `Calendar.current`, which follows the system zone (the
+/// app calls `NSTimeZone.resetSystemTimeZone()` when it changes). Each access returns a fresh value type, so there is no
+/// shared formatter and it is safe to use from any thread.
+var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = Calendar.current.timeZone; return c }
 
-/// "yyyy-MM-dd" for the day `d` falls on in the current zone.
-func dayKey(_ d: Date) -> String {
-    let c = cal.dateComponents([.year, .month, .day], from: d)
-    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+/// "yyyy-MM-dd" for the day `d` falls on in the current zone. Pass `c` to use one calendar value across several calls.
+func dayKey(_ d: Date, _ c: Calendar = cal) -> String {
+    let p = c.dateComponents([.year, .month, .day], from: d)
+    return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
 }
 
 /// The start of day `k` ("yyyy-MM-dd") in the current zone, or nil when `k` isn't such a day.
 /// `Calendar.date(from:)` rolls month 13 over into the next year, so the result must map back to `k`.
-func dayDate(_ k: String) -> Date? {
+func dayDate(_ k: String, _ c: Calendar = cal) -> Date? {
     let p = k.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
     guard p.count == 3, let y = p[0], let m = p[1], let d = p[2] else { return nil }
-    let c = cal
     guard let date = c.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
-    return dayKey(date) == k ? c.startOfDay(for: date) : nil
+    return dayKey(date, c) == k ? c.startOfDay(for: date) : nil
 }
 
 func hm(_ secs: Double) -> String {

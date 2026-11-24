@@ -70,15 +70,16 @@ func pausedWithin(_ ps: [(Date, Date)], _ a: Date, _ b: Date) -> TimeInterval {
 
 /// Split at hour boundaries (which includes midnight) -> totals, per-app and per-hour seconds, focus blocks, app switches.
 func aggregate(_ segs: [Seg]) -> (totals: [String: Double], detail: [String: Detail]) {
+    let c = cal  // one calendar value for the whole call, so a zone reset midway cannot mix two zones
     var totals: [String: Double] = [:], apps: [String: [String: Double]] = [:], hours: [String: [Double]] = [:]
     for s in segs {
         var cur = s.start
         while cur < s.end {
-            let next = min(s.end, cal.dateInterval(of: .hour, for: cur)!.end)
-            let d = dayKey(cur), secs = next.timeIntervalSince(cur)
+            let next = min(s.end, c.dateInterval(of: .hour, for: cur)!.end)
+            let d = dayKey(cur, c), secs = next.timeIntervalSince(cur)
             totals[d, default: 0] += secs
             apps[d, default: [:]][s.app, default: 0] += secs
-            hours[d, default: [Double](repeating: 0, count: 24)][cal.component(.hour, from: cur)] += secs
+            hours[d, default: [Double](repeating: 0, count: 24)][c.component(.hour, from: cur)] += secs
             cur = next
         }
     }
@@ -86,13 +87,13 @@ func aggregate(_ segs: [Seg]) -> (totals: [String: Double], detail: [String: Det
     var blockStart: Date?, lastEnd: Date?, lastApp = ""
     func close() {
         if let bs = blockStart, let le = lastEnd {
-            let d = dayKey(bs)  // a block that crosses midnight counts for the day it started
+            let d = dayKey(bs, c)  // a block that crosses midnight counts for the day it started
             longest[d] = max(longest[d] ?? 0, Int(le.timeIntervalSince(bs)))
         }
     }
     for s in segs {
         if let le = lastEnd, s.start.timeIntervalSince(le) < idleGap {
-            if s.app != lastApp { switches[dayKey(blockStart!), default: 0] += 1 }
+            if s.app != lastApp { switches[dayKey(blockStart!, c), default: 0] += 1 }
         } else {
             close()
             blockStart = s.start
@@ -116,7 +117,7 @@ struct ReadResult { var totals: [String: Double]; var detail: [String: Detail]; 
 func summarize(_ rows: [Seg], pauses: [(Date, Date)], now: Date) -> ReadResult {
     let segs = cut(segments(rows), pauses)
     let (totals, detail) = aggregate(segs)
-    let tk = dayKey(now), today = segs.filter { dayKey($0.start) == tk }
+    let c = cal, tk = dayKey(now, c), today = segs.filter { dayKey($0.start, c) == tk }
     let span = today.first.map { ($0.start, today.last!.end) }
     return ReadResult(totals: totals, detail: detail, todaySpan: span, todayPaused: span.map { pausedWithin(pauses, $0.0, $0.1) } ?? 0)
 }
