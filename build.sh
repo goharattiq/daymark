@@ -11,7 +11,7 @@ BUILD=3
 mkdir -p "$TMP/icon"
 trap 'rm -rf "$TMP"' EXIT
 
-swiftc -O -target "$(uname -m)-apple-macos12.0" main.swift snapshot.swift -o "$TMP/Daymark"
+swiftc -O -target "$(uname -m)-apple-macos12.0" app/*.swift snapshot.swift -o "$TMP/Daymark"
 "$TMP/Daymark" --test
 
 # Widget extension: WidgetKit needs macOS 14 and a toolchain that ships its SDK. The compile attempt is the test: if it fails, the app is still
