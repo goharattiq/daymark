@@ -66,7 +66,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             NSTimeZone.resetSystemTimeZone()
             self?.refresh()
         }
-        render(publish: false)  // the status item shows at once, before the first (long, backfilling) read lands
+        render()  // the status item shows at once, before the first (long, backfilling) read lands; publishSnapshot waits for that read
         refresh()
         Timer.scheduledTimer(withTimeInterval: refreshSecs, repeats: true) { [weak self] _ in self?.refresh() }
         Timer.scheduledTimer(withTimeInterval: tickSecs, repeats: true) { [weak self] _ in self?.tick() }
@@ -372,7 +372,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         return h
     }
 
-    func render(publish: Bool = true) {
+    func render() {
         let now = Date(), tk = dayKey(now), cfg = store.config
         let secs = Double(store.days[tk] ?? 0), goal = Double(cfg.goalHours * 3600), d = store.detail[tk]
         let paused = store.pausedAt.map { Date(timeIntervalSince1970: $0) }, onLeave = store.leave.contains(tk)
@@ -443,7 +443,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let menu = NSMenu()
         for l in lines { menu.addItem(l) }
         item.menu = menu
-        if publish { publishSnapshot(now: now) }
+        publishSnapshot(now: now)
     }
 
     // MARK: widget
@@ -458,6 +458,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
 
     /// Writes widget.json when it changed (even while history.js can't be read: the widget then says so) and reloads the widget when needsReload says to.
     func publishSnapshot(now: Date) {
+        // nothing until the first read has finished or failed: a snapshot from before it carries old figures with no as-of time,
+        // and once written, figure-only changes don't reload the widget, so it would sit there for up to 15 minutes
+        guard lastRead != nil || lastError != nil else { return }
         let new = snapshot(now: now)
         guard new != lastSnapshot else { return }
         let enc = JSONEncoder()
