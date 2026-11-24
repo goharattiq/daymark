@@ -5,12 +5,26 @@ import Foundation
 let widgetKind = "DaymarkToday"
 let snapshotFile = "widget.json"
 
-let keyFmt: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    return f
-}()
+/// The calendar in the zone in effect now. `Calendar.current` follows the system zone (the app calls
+/// `NSTimeZone.resetSystemTimeZone()` when it changes), and each access returns a fresh value type, so
+/// there is no shared formatter and it is safe to use from any thread.
+var cal: Calendar { Calendar.current }
+
+/// "yyyy-MM-dd" for the day `d` falls on in the current zone.
+func dayKey(_ d: Date) -> String {
+    let c = cal.dateComponents([.year, .month, .day], from: d)
+    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+}
+
+/// The start of day `k` ("yyyy-MM-dd") in the current zone, or nil when `k` isn't such a day.
+/// `Calendar.date(from:)` rolls month 13 over into the next year, so the result must map back to `k`.
+func dayDate(_ k: String) -> Date? {
+    let p = k.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+    guard p.count == 3, let y = p[0], let m = p[1], let d = p[2] else { return nil }
+    let c = cal
+    guard let date = c.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
+    return dayKey(date) == k ? c.startOfDay(for: date) : nil
+}
 
 func hm(_ secs: Double) -> String {
     let m = Int(secs) / 60
@@ -18,7 +32,7 @@ func hm(_ secs: Double) -> String {
 }
 
 struct Snapshot: Codable, Equatable {
-    var day: String        // "yyyy-MM-dd" (keyFmt) the figures belong to
+    var day: String        // "yyyy-MM-dd" (dayKey) the figures belong to
     var secs: Double       // today's counted seconds
     var goalHours: Int
     var finish: Double?    // projected finish, epoch seconds; nil = no estimate yet
@@ -56,9 +70,9 @@ func face(_ s: Snapshot?, now: Date, time: (Date) -> String) -> Face {
     func make(_ f: Face, hours: Double, goalHours: Int?) -> Face { var f = f; f.spoken = spoken(f, hours: hours, goalHours: goalHours); return f }
 
     guard let s = s else { return make(Face(hours: "0h 00m", goal: "", frac: 0, done: false, reached: false, line: staleLine, asOf: nil, spoken: ""), hours: 0, goalHours: nil) }
-    let goal = Double(s.goalHours) * 3600, today = s.day == keyFmt.string(from: now)
+    let goal = Double(s.goalHours) * 3600, today = s.day == dayKey(now)
     // a read from an earlier day (Screen Time unreadable since before midnight) would sit beside today's date as if it were today's
-    let asOf = today ? s.asOf.flatMap { keyFmt.string(from: Date(timeIntervalSince1970: $0)) == keyFmt.string(from: now) ? "as of " + at($0) : nil } : nil
+    let asOf = today ? s.asOf.flatMap { dayKey(Date(timeIntervalSince1970: $0)) == dayKey(now) ? "as of " + at($0) : nil } : nil
     // the figures: today's, or none once the day has rolled over (yesterday's hours are never shown as today's)
     var f: Face
     if !today { f = Face(hours: "0h 00m", goal: "of \(s.goalHours)h", frac: 0, done: false, reached: false, line: staleLine, asOf: nil, spoken: "") }
@@ -72,7 +86,7 @@ func face(_ s: Snapshot?, now: Date, time: (Date) -> String) -> Face {
     else if let p = s.pausedAt { f.line = "Paused since " + at(p) }
     else if f.done { f.line = "Goal reached ✓"; f.reached = true }
     else if let fin = s.finish {
-        f.line = keyFmt.string(from: Date(timeIntervalSince1970: fin)) == s.day ? "Goal around " + at(fin) : "Not on pace for \(s.goalHours)h today"
+        f.line = dayKey(Date(timeIntervalSince1970: fin)) == s.day ? "Goal around " + at(fin) : "Not on pace for \(s.goalHours)h today"
     } else { f.line = "Estimate after 30 min" }
     return make(f, hours: shown, goalHours: s.goalHours)
 }

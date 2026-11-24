@@ -75,7 +75,7 @@ func aggregate(_ segs: [Seg]) -> (totals: [String: Double], detail: [String: Det
         var cur = s.start
         while cur < s.end {
             let next = min(s.end, cal.dateInterval(of: .hour, for: cur)!.end)
-            let d = keyFmt.string(from: cur), secs = next.timeIntervalSince(cur)
+            let d = dayKey(cur), secs = next.timeIntervalSince(cur)
             totals[d, default: 0] += secs
             apps[d, default: [:]][s.app, default: 0] += secs
             hours[d, default: [Double](repeating: 0, count: 24)][cal.component(.hour, from: cur)] += secs
@@ -86,13 +86,13 @@ func aggregate(_ segs: [Seg]) -> (totals: [String: Double], detail: [String: Det
     var blockStart: Date?, lastEnd: Date?, lastApp = ""
     func close() {
         if let bs = blockStart, let le = lastEnd {
-            let d = keyFmt.string(from: bs)  // a block that crosses midnight counts for the day it started
+            let d = dayKey(bs)  // a block that crosses midnight counts for the day it started
             longest[d] = max(longest[d] ?? 0, Int(le.timeIntervalSince(bs)))
         }
     }
     for s in segs {
         if let le = lastEnd, s.start.timeIntervalSince(le) < idleGap {
-            if s.app != lastApp { switches[keyFmt.string(from: blockStart!), default: 0] += 1 }
+            if s.app != lastApp { switches[dayKey(blockStart!), default: 0] += 1 }
         } else {
             close()
             blockStart = s.start

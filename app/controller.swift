@@ -56,6 +56,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             UNNotificationCategory(identifier: $0.0, actions: [UNNotificationAction(identifier: "off", title: $0.1, options: [])], intentIdentifiers: [])
         }))
         nc.requestAuthorization(options: [.alert, .sound]) { ok, _ in DispatchQueue.main.async { self.notifOK = ok; self.render() } }
+        // the system zone is cached per process: drop it, then count the last days again in the new zone
+        NotificationCenter.default.addObserver(forName: NSNotification.Name.NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
+            NSTimeZone.resetSystemTimeZone()
+            self?.refresh()
+        }
         refresh()
         Timer.scheduledTimer(withTimeInterval: refreshSecs, repeats: true) { [weak self] _ in self?.refresh() }
         Timer.scheduledTimer(withTimeInterval: tickSecs, repeats: true) { [weak self] _ in self?.tick() }
@@ -86,7 +91,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     }
 
     func tick() {
-        if store.pausedAt != nil || store.leave.contains(keyFmt.string(from: Date())) { block = Block(); return }  // paused or on leave: not working, so no break reminders and a fresh block on resume
+        if store.pausedAt != nil || store.leave.contains(dayKey(Date())) { block = Block(); return }  // paused or on leave: not working, so no break reminders and a fresh block on resume
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         if breakTick(&block, idle: idle, now: Date(), mins: store.config.breakMins), notifOK == true, let st = block.start {
             notify("Time for a break", "You've been going for \(Int(Date().timeIntervalSince(st) / 60)) minutes. Stand up, stretch, look away for 5.", category: "break")
@@ -95,7 +100,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
 
     func alerts() {
         guard notifOK == true else { return }  // not marking as sent while undecided, so the next refresh retries
-        let now = Date(), tk = keyFmt.string(from: now), secs = Double(store.days[tk] ?? 0), cfg = store.config
+        let now = Date(), tk = dayKey(now), secs = Double(store.days[tk] ?? 0), cfg = store.config
         guard !store.leave.contains(tk) else { return }
         if secs >= Double(cfg.goalHours * 3600), store.state["goalDay"] != tk {
             store.state["goalDay"] = tk
@@ -134,7 +139,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
                 let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
                 store.names[id] = url?.deletingPathExtension().lastPathComponent ?? id.split(separator: ".").last.map(String.init) ?? id
             }
-            let tk = keyFmt.string(from: Date()), today = segs.filter { keyFmt.string(from: $0.start) == tk }
+            let tk = dayKey(Date()), today = segs.filter { dayKey($0.start) == tk }
             todaySpan = today.first.map { ($0.start, today.last!.end) }
             todayPaused = todaySpan.map { pausedWithin(pauseIntervals(), $0.0, $0.1) } ?? 0
             days = daysBack
@@ -321,14 +326,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         }
         if paused == nil, pausedToday >= 60 { h.lines.append(("pause.circle", "Paused today: \(hm(pausedToday)), not counted")) }
         h.week = (0..<7).reversed().map { i in
-            let day = cal.date(byAdding: .day, value: -i, to: now)!, k = keyFmt.string(from: day)
+            let day = cal.date(byAdding: .day, value: -i, to: now)!, k = dayKey(day)
             return DayBar(id: k, letter: wf.string(from: day), secs: Double(min(store.days[k] ?? 0, 86400)), today: i == 0, leave: store.leave.contains(k))
         }
         if !onLeave {
             h.apps = (d?.apps ?? [:]).sorted { $0.value > $1.value }.prefix(4).map { AppRow(id: $0.key, name: name($0.key), icon: icon($0.key), secs: Double($0.value), cat: category($0.key)) }
         }
         let monday = cal.date(byAdding: .day, value: -((cal.component(.weekday, from: now) + 5) % 7), to: sod)!
-        let week = (0..<7).map { cal.date(byAdding: .day, value: $0, to: monday)! }.filter { $0 <= now }.map { keyFmt.string(from: $0) }
+        let week = (0..<7).map { cal.date(byAdding: .day, value: $0, to: monday)! }.filter { $0 <= now }.map { dayKey($0) }
             .filter { !store.leave.contains($0) }.reduce(0.0) { $0 + Double(store.days[$1] ?? 0) }
         let block = onLeave ? nil : d.flatMap { $0.longest > 0 ? $0 : nil }
         h.stats = [("Longest block", block.map { hm(Double($0.longest)) } ?? "–"), ("App switches", block.map { "\($0.switches)" } ?? "–"), ("This week", hm(week))]
@@ -336,7 +341,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     }
 
     func render() {
-        let now = Date(), tk = keyFmt.string(from: now), cfg = store.config
+        let now = Date(), tk = dayKey(now), cfg = store.config
         let secs = Double(store.days[tk] ?? 0), goal = Double(cfg.goalHours * 3600), d = store.detail[tk]
         let paused = store.pausedAt.map { Date(timeIntervalSince1970: $0) }, onLeave = store.leave.contains(tk)
         renderButton(secs: secs, goal: goal, paused: paused != nil, onLeave: onLeave)
@@ -370,7 +375,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let lf = DateFormatter()
         lf.dateFormat = "EEE, d MMM"
         lines.append(parent("Leave days", image: sym("calendar.badge.minus", "calendar"), (-7...21).map { i in  // a week back for forgotten ones, three weeks ahead for planned leave
-            let day = cal.date(byAdding: .day, value: i, to: now)!, k = keyFmt.string(from: day)
+            let day = cal.date(byAdding: .day, value: i, to: now)!, k = dayKey(day)
             return mi(lf.string(from: day) + (i == 0 ? "  (today)" : ""), checked: store.leave.contains(k)) { self.toggleLeave(k) }
         }))
         lines.append(.separator())
@@ -378,7 +383,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         let apps = (d?.apps ?? [:]).sorted(by: { $0.value > $1.value }).prefix(8).map { appItem($0.key, $0.value) }
         lines.append(parent("Focus & distraction apps", image: sym("tag"), apps.isEmpty ? [mi("No app data yet")] : apps))
         lines.append(parent("Last 7 days", image: sym("chart.bar"), (0..<daysBack).map { i in
-            let day = cal.date(byAdding: .day, value: -i, to: now)!, dk = keyFmt.string(from: day)
+            let day = cal.date(byAdding: .day, value: -i, to: now)!, dk = dayKey(day)
             let t = NSMutableAttributedString(string: lf.string(from: day) + "   ")
             t.append(NSAttributedString(string: store.leave.contains(dk) ? "Leave" : hm(Double(min(store.days[dk] ?? 0, 86400))),
                                         attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]))
@@ -412,7 +417,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     // MARK: widget
 
     func snapshot(now: Date) -> Snapshot {
-        let day = keyFmt.string(from: now), secs = Double(store.days[day] ?? 0), goal = Double(store.config.goalHours * 3600)
+        let day = dayKey(now), secs = Double(store.days[day] ?? 0), goal = Double(store.config.goalHours * 3600)
         return Snapshot(day: day, secs: secs, goalHours: store.config.goalHours,
                         finish: projectedFinish(secs: secs, goal: goal, span: todaySpan, paused: todayPaused)?.timeIntervalSince1970,
                         pausedAt: store.pausedAt, leave: store.leave.contains(day), problem: widgetProblem(issue()),

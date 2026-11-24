@@ -66,9 +66,9 @@ func selfTest() {
     // dashboard figures. 1 Oct 2026 is a Thursday, so the 3rd and 4th are the weekend
     check(!isWeekend(t(2, 9)) && isWeekend(t(3, 9)) && isWeekend(t(4, 9)) && !isWeekend(t(5, 9)), "weekend is Sat/Sun")
     var w = Store()
-    for (d, h) in [(1, 9.0), (2, 9), (4, 1), (5, 9), (6, 9), (7, 2)] { w.days[keyFmt.string(from: t(d, 12))] = Int(h * 3600) }
-    w.leave = [keyFmt.string(from: t(5, 12))]
-    w.detail[keyFmt.string(from: t(5, 12))] = Detail(apps: ["A": 9 * 3600], longest: 9000)
+    for (d, h) in [(1, 9.0), (2, 9), (4, 1), (5, 9), (6, 9), (7, 2)] { w.days[dayKey(t(d, 12))] = Int(h * 3600) }
+    w.leave = [dayKey(t(5, 12))]
+    w.detail[dayKey(t(5, 12))] = Detail(apps: ["A": 9 * 3600], longest: 9000)
     let recs = dayRecords(w, today: t(7, 15))
     check(recs.count == 7 && recs[2].secs == 0 && recs[4].off && recs[4].secs == 0 && recs[4].det == nil, "day records: gaps are 0, leave carries nothing")
     check(streak(recs, goal: 8 * 3600) == 3, "streak skips leave and weekends, today can still get there, got \(streak(recs, goal: 8 * 3600))")
@@ -142,5 +142,15 @@ func selfTest() {
     }
     check(widgetProblem(nil) == nil && widgetProblem(Issue(title: "Daymark can't read Screen Time", detail: "", fix: .fullDiskAccess)) == "Daymark can't read Screen Time"
           && widgetProblem(Issue(title: "The CSV wasn't saved", detail: "", fix: .export)) == nil, "export failures stay off the widget")
+    let savedZone = NSTimeZone.default
+    NSTimeZone.default = TimeZone(identifier: "UTC")!
+    let late = Date(timeIntervalSince1970: 1_790_897_400)  // 2026-10-01 23:30 UTC
+    check(dayKey(late) == "2026-10-01", "UTC day key")
+    NSTimeZone.default = TimeZone(identifier: "Asia/Karachi")!  // UTC+5
+    check(dayKey(late) == "2026-10-02" && cal.component(.hour, from: late) == 4, "day key and hour follow the zone in effect now")
+    let tz = aggregate([Seg(start: late, end: late.addingTimeInterval(3600), app: "A")])
+    check(tz.totals.keys.sorted() == ["2026-10-02"] && tz.detail["2026-10-02"]!.hours[4] == 1800 && tz.detail["2026-10-02"]!.hours[5] == 1800, "aggregate buckets in the current zone")
+    check(dayDate("2026-10-02").map(dayKey) == "2026-10-02" && dayDate("2026-13-40") == nil && dayDate("x") == nil, "dayDate round-trips and rejects bad keys")
+    NSTimeZone.default = savedZone
     print("ok")
 }

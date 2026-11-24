@@ -10,7 +10,6 @@ let db = NSHomeDirectory() + "/Library/Application Support/Knowledge/knowledgeC.
 let dataDir = NSHomeDirectory() + "/Library/Application Support/Screen Time Bar"
 let histPath = dataDir + "/history.js"  // our only store. JSON behind a JS prefix (from when an HTML page read it); kept so existing files still load
 let prefix = "window.HISTORY = "
-let cal = Calendar.current
 
 struct Failure: LocalizedError { let errorDescription: String? }
 

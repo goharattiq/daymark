@@ -238,6 +238,7 @@ swiftc -O app/*.swift snapshot.swift -o /tmp/Daymark
 | **Lag** | macOS writes usage a few minutes late, so totals can trail real time slightly. Break reminders use live input idle time instead, so they aren't affected. |
 | **Pause** | Pausing removes the paused time from today's totals from that moment on. The pause ends by itself at midnight, and it can't remove time that has already been counted. |
 | **Leave days** | Left out of the dashboard figures, streak, weekly target, notifications and CSV. The usage is still recorded, so un-marking a day brings it back. |
+| **Time zones** | Days and hours follow your Mac's current time zone. After a change, the last 7 days are counted again in the new zone, and because a stored day never shrinks, time near midnight can appear on both days. |
 
 </details>
 

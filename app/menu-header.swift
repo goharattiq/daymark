@@ -81,7 +81,7 @@ struct WeekChart: View {
         .accessibilityElement(children: .ignore)  // the bars alone say nothing to VoiceOver: read each day out
         .accessibilityLabel("Last 7 days against the \(goalHours) hour goal")
         .accessibilityValue(days.map { d in
-            (keyFmt.date(from: d.id).map { weekdayName.string(from: $0) } ?? d.letter) + " " + (d.leave ? "leave" : hm(d.secs))
+            (dayDate(d.id).map { weekdayName.string(from: $0) } ?? d.letter) + " " + (d.leave ? "leave" : hm(d.secs))
         }.joined(separator: ", "))
     }
 }

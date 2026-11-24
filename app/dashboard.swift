@@ -7,7 +7,7 @@ struct Sidebar: View {
     @Binding var page: DashPage
 
     var body: some View {
-        let s = model.store, cfg = s.config, today = keyFmt.string(from: model.now)
+        let s = model.store, cfg = s.config, today = dayKey(model.now)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
                 Image(nsImage: appIcon(30, margin: false)).accessibilityHidden(true)
@@ -418,7 +418,7 @@ struct DashboardView: View {
         return card("Days", "a week back to three weeks ahead") {
             VStack(spacing: 0) {
                 ForEach(-7...21, id: \.self) { i in
-                    let day = cal.date(byAdding: .day, value: i, to: model.now)!, k = keyFmt.string(from: day), on = s.leave.contains(k)
+                    let day = cal.date(byAdding: .day, value: i, to: model.now)!, k = dayKey(day), on = s.leave.contains(k)
                     HStack(spacing: 10) {
                         Image(systemName: on ? symName("beach.umbrella.fill", "sun.max.fill") : "calendar")
                             .foregroundColor(on ? Color(nsColor: orange) : subtle).frame(width: 20)

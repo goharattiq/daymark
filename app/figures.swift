@@ -9,11 +9,11 @@ struct DayRec { let k: String, d: Date, off: Bool, secs: Double, det: Detail? }
 
 /// Every calendar day from the first record to today. Gaps are 0; leave days are kept (marked) but carry no time and no detail.
 func dayRecords(_ s: Store, today: Date) -> [DayRec] {
-    guard let first = s.days.keys.min(), var d = keyFmt.date(from: first) else { return [] }
+    guard let first = s.days.keys.min(), var d = dayDate(first) else { return [] }
     let end = cal.startOfDay(for: today), leave = Set(s.leave)
     var out: [DayRec] = []
     while d <= end {
-        let k = keyFmt.string(from: d), off = leave.contains(k)
+        let k = dayKey(d), off = leave.contains(k)
         out.append(DayRec(k: k, d: d, off: off, secs: off ? 0 : Double(s.days[k] ?? 0), det: off ? nil : s.detail[k]))
         d = cal.date(byAdding: .day, value: 1, to: d)!
     }
@@ -86,7 +86,7 @@ func delta(_ cur: Double?, _ prev: Double?, better: Better, points: Bool = false
 
 func niceStep(_ mx: Double) -> Double { [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].first { (mx / $0).rounded(.up) <= 5 } ?? 1000 }
 func hour12(_ h: Int) -> String { "\(h % 12 == 0 ? 12 : h % 12)\(h < 12 ? "a" : "p")" }
-func dashFmt(_ f: String) -> DateFormatter { let d = DateFormatter(); d.dateFormat = f; return d }
+func dashFmt(_ f: String) -> DateFormatter { let d = DateFormatter(); d.dateFormat = f; d.timeZone = TimeZone.autoupdatingCurrent; return d }
 let dayShort = dashFmt("EEE d"), dayMon = dashFmt("MMM d"), dayLong = dashFmt("EEE, d MMM yyyy"), monthFmt = dashFmt("MMM yyyy"), dayMonth = dashFmt("d MMM")
 
 enum DashRange: String, CaseIterable, Identifiable {
@@ -144,7 +144,7 @@ func dashData(_ s: Store, _ r: DashRange, now: Date) -> DashData {
     o.hit = wd.filter { $0.secs >= goal }.count
     let monday = cal.date(byAdding: .day, value: -((cal.component(.weekday, from: now) + 5) % 7), to: sod)!, saturday = cal.date(byAdding: .day, value: 5, to: monday)!
     o.week = o.all.filter { $0.d >= monday }.reduce(0) { $0 + $1.secs }
-    o.weekLeave = Set(s.leave).compactMap { keyFmt.date(from: $0) }.filter { $0 >= monday && $0 < saturday }.count
+    o.weekLeave = Set(s.leave).compactMap { dayDate($0) }.filter { $0 >= monday && $0 < saturday }.count
     o.weekGoal = goal * Double(max(1, 5 - o.weekLeave))
     if let n = r.days, let w = chipWindows(o.all, n: n) {
         let c = figures(w.cur, cfg: s.config), p = figures(w.prev, cfg: s.config)
