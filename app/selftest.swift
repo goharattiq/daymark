@@ -142,6 +142,13 @@ func selfTest() {
     }
     check(widgetProblem(nil) == nil && widgetProblem(Issue(title: "Daymark can't read Screen Time", detail: "", fix: .fullDiskAccess)) == "Daymark can't read Screen Time"
           && widgetProblem(Issue(title: "The CSV wasn't saved", detail: "", fix: .export)) == nil, "export failures stay off the widget")
+    let rows = [row(t(1, 22), t(1, 23), "Y"), row(t(2, 9), t(2, 11), "A"), row(t(2, 13), t(2, 14), "B")]
+    let sum = summarize(rows, pauses: [(t(2, 10), t(2, 10, 30)), (t(2, 11, 30), t(2, 12))], now: t(2, 15))
+    check(sum.totals == aggregate(cut(segments(rows), [(t(2, 10), t(2, 10, 30)), (t(2, 11, 30), t(2, 12))])).totals, "summarize matches the pipeline")
+    check(sum.totals["2026-10-02"] == 2.5 * 3600, "the paused half hour is cut")
+    check(sum.todaySpan.map { $0.0 == t(2, 9) && $0.1 == t(2, 14) } == true, "today's span is first start to last end, yesterday left out")
+    check(sum.todayPaused == 3600, "both pauses inside today's span count")
+    check(summarize([], pauses: [], now: t(2, 15)).todaySpan == nil, "no rows, no span")
     let savedZone = NSTimeZone.default
     NSTimeZone.default = TimeZone(identifier: "UTC")!
     let late = Date(timeIntervalSince1970: 1_790_897_400)  // 2026-10-01 23:30 UTC

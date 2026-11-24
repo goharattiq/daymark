@@ -109,6 +109,18 @@ func aggregate(_ segs: [Seg]) -> (totals: [String: Double], detail: [String: Det
     return (totals, detail)
 }
 
+/// One read's figures, computed off the main thread from the pause list captured when the read started.
+struct ReadResult { var totals: [String: Double]; var detail: [String: Detail]; var todaySpan: (Date, Date)?; var todayPaused: TimeInterval }
+
+/// Pauses are cut before aggregating. todaySpan runs from today's first start to its last end.
+func summarize(_ rows: [Seg], pauses: [(Date, Date)], now: Date) -> ReadResult {
+    let segs = cut(segments(rows), pauses)
+    let (totals, detail) = aggregate(segs)
+    let tk = dayKey(now), today = segs.filter { dayKey($0.start) == tk }
+    let span = today.first.map { ($0.start, today.last!.end) }
+    return ReadResult(totals: totals, detail: detail, todaySpan: span, todayPaused: span.map { pausedWithin(pauses, $0.0, $0.1) } ?? 0)
+}
+
 /// Totals only grow (macOS purges old rows). Detail is replaced only by a day at least as complete as the stored one:
 /// the oldest day in a 7-day read window is partial and must not clobber good detail.
 func merge(_ s: inout Store, totals: [String: Double], detail: [String: Detail]) {

@@ -23,6 +23,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var window: NSWindow?
     let dash = DashModel()
     var icons: [String: NSImage] = [:]  // bundle id -> 16pt app icon
+    let readQueue = DispatchQueue(label: "com.goharattiq.screentimebar.read", qos: .utility)  // sqlite3 and the pipeline; results are applied on main
+    var reading = false  // a read is in flight on readQueue
+    var rereadQueued = false  // a refresh came in during that read: its result is dropped and the read runs again
+    var pauseGen = 0  // bumped by setPaused: a read that cut with an older pause list must never be applied
+    var afterRead: [() -> Void] = []  // run after the next render that follows a read
 
     override init() {
         super.init()
@@ -61,6 +66,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             NSTimeZone.resetSystemTimeZone()
             self?.refresh()
         }
+        render()  // the status item shows at once, before the first (long, backfilling) read lands
         refresh()
         Timer.scheduledTimer(withTimeInterval: refreshSecs, repeats: true) { [weak self] _ in self?.refresh() }
         Timer.scheduledTimer(withTimeInterval: tickSecs, repeats: true) { [weak self] _ in self?.tick() }
@@ -128,20 +134,39 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         return i
     }
 
-    func refresh() {  // ponytail: sqlite3 runs on the main thread, ~100ms; move to a queue if it ever lags the menu
-        if let e = loadError { lastError = .history(e); return render() }
+    /// Reads Screen Time on readQueue and applies the result on main. `done` runs after the render that shows the result.
+    func refresh(then done: (() -> Void)? = nil) {
+        if let done { afterRead.append(done) }
+        if let e = loadError {
+            lastError = .history(e)
+            render()
+            return runAfterRead()
+        }
         rollPause()
+        if reading { rereadQueued = true; return }
+        reading = true
+        let d = days, p = pauseIntervals(), g = pauseGen, n = Date()
+        readQueue.async { [weak self] in  // captured values only: no store, no saving, off the main thread
+            let r = Result { summarize(try readRows(days: d), pauses: p, now: n) }
+            DispatchQueue.main.async { self?.applyRead(r, gen: g) }
+        }
+    }
+
+    func applyRead(_ r: Result<ReadResult, Error>, gen: Int) {
+        reading = false
+        if gen != pauseGen || rereadQueued {  // cut with an out-of-date pause list (merge would keep the paused time for good), or asked for again
+            rereadQueued = false
+            return refresh()
+        }
         do {
-            let segs = cut(segments(try readRows(days: days)), pauseIntervals())
-            let (totals, detail) = aggregate(segs)
-            merge(&store, totals: totals, detail: detail)
-            for id in Set(detail.values.flatMap { $0.apps.keys }) where store.names[id] == nil {
+            let s = try r.get()
+            merge(&store, totals: s.totals, detail: s.detail)
+            for id in Set(s.detail.values.flatMap { $0.apps.keys }) where store.names[id] == nil {
                 let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
                 store.names[id] = url?.deletingPathExtension().lastPathComponent ?? id.split(separator: ".").last.map(String.init) ?? id
             }
-            let tk = dayKey(Date()), today = segs.filter { dayKey($0.start) == tk }
-            todaySpan = today.first.map { ($0.start, today.last!.end) }
-            todayPaused = todaySpan.map { pausedWithin(pauseIntervals(), $0.0, $0.1) } ?? 0
+            todaySpan = s.todaySpan
+            todayPaused = s.todayPaused
             days = daysBack
             alerts()
             try saveStore(store)
@@ -153,6 +178,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             lastError = .save(error.localizedDescription)
         }
         render()
+        runAfterRead()
+    }
+
+    func runAfterRead() {
+        let cbs = afterRead
+        afterRead = []
+        cbs.forEach { $0() }
     }
 
     /// Closed pauses plus the open one. Open = until forever (only data that exists gets trimmed).
@@ -180,6 +212,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             store.pausedAt = nil
             block = Block()
         }
+        pauseGen += 1  // a read already in flight cut with the old pause list
         saveRender()  // persist even if the database read below fails
         refresh()
     }
@@ -221,8 +254,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         case .export: exportCSV()
         case .showHistory: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: histPath)])
         case .retry:
-            refresh()
-            announce(issue().map { $0.title } ?? "Updated")
+            refresh { announce(self.issue().map { $0.title } ?? "Updated") }
         }
     }
 
