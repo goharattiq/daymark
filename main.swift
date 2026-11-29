@@ -856,6 +856,12 @@ final class DashModel: ObservableObject {
     @Published var lastRead: Date?  // last successful Screen Time read: drives "Updated …" and the stale warning
     @Published var issue: Issue?
     @Published var notificationsOff = false
+    @Published var page = DashPage.overview  // here rather than view state, so the View menu's ⌘1–⌘4 reach it
+    @Published var sidebarHidden = UserDefaults.standard.bool(forKey: "sidebarHidden") {
+        didSet { UserDefaults.standard.set(sidebarHidden, forKey: "sidebarHidden") }
+    }
+    /// The close, minimise and zoom buttons, in window points from the top left. The window reports where AppKit put them; this is the macOS 27 spot.
+    @Published var windowControls = CGRect(x: 19, y: 19, width: 60, height: 14)
     var icon: (String) -> NSImage? = { _ in nil }
     var refresh: () -> Void = {}
     var fix: (Fix) -> Void = { _ in }
@@ -865,6 +871,43 @@ final class DashModel: ObservableObject {
     var setCategory: (String, String) -> Void = { _, _ in }
     var setConfig: ((inout Config) -> Void) -> Void = { _ in }
     var exportCSV: () -> Void = {}
+
+    func toggleSidebar() {
+        let a: Animation? = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.25)
+        withAnimation(a) { sidebarHidden.toggle() }
+        announce(sidebarHidden ? "Sidebar hidden" : "Sidebar shown")
+    }
+}
+
+/// The dashboard's View menu: the sidebar, the pages and refresh, with their shortcuts.
+/// The shortcuts live here, not on the sidebar's buttons, so they still work while the sidebar is hidden.
+final class ViewMenu: NSObject, NSMenuItemValidation {
+    let model: DashModel
+    init(_ model: DashModel) { self.model = model }
+
+    func item() -> NSMenuItem {
+        let menu = NSMenu(title: "View"), top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: "Hide Sidebar", action: #selector(toggleSidebar), keyEquivalent: "s").keyEquivalentModifierMask = [.control, .command]
+        menu.addItem(.separator())
+        for (i, p) in DashPage.views.enumerated() {
+            menu.addItem(withTitle: p.title, action: #selector(show(_:)), keyEquivalent: "\(i + 1)").tag = i
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Refresh", action: #selector(refresh), keyEquivalent: "r")
+        for i in menu.items { i.target = self }
+        top.submenu = menu
+        return top
+    }
+
+    @objc func toggleSidebar() { model.toggleSidebar() }
+    @objc func show(_ i: NSMenuItem) { model.page = DashPage.views[i.tag] }
+    @objc func refresh() { model.refresh() }
+
+    func validateMenuItem(_ i: NSMenuItem) -> Bool {
+        if i.action == #selector(toggleSidebar) { i.title = model.sidebarHidden ? "Show Sidebar" : "Hide Sidebar" }
+        if i.action == #selector(show(_:)) { i.state = model.page == DashPage.views[i.tag] ? .on : .off }
+        return true
+    }
 }
 
 let hairline = Color.primary.opacity(0.08)
@@ -1310,11 +1353,6 @@ extension View {
     @ViewBuilder func glassButton() -> some View {
         if #available(macOS 26.0, *) { buttonStyle(.glass) } else { buttonStyle(.bordered) }
     }
-
-    /// ⌘ and a digit, when there is one.
-    @ViewBuilder func commandDigit(_ n: Int?) -> some View {
-        if let n { keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command) } else { self }
-    }
 }
 
 /// Floating glass sidebar: the dashboard's pages, then the same controls as the menu bar menu.
@@ -1335,10 +1373,11 @@ struct Sidebar: View {
                 Button { model.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
-                    .keyboardShortcut("r")
                     .help("Read Screen Time again now (⌘R). \(brandName) also does this every minute.")
             }
-            .padding(.horizontal, 8).padding(.top, 40).padding(.bottom, 14)  // top clears the traffic lights, which sit on the sidebar
+            // the window controls and the sidebar toggle sit on the sidebar, above this row: it starts 14 pt below them
+            // (the sidebar starts 8 pt down and pads 10)
+            .padding(.horizontal, 8).padding(.top, max(8, model.windowControls.maxY - 4)).padding(.bottom, 14)
 
             header("Dashboard")
             ForEach(DashPage.views) { nav($0) }
@@ -1417,7 +1456,7 @@ struct Sidebar: View {
     }
 
     func nav(_ p: DashPage, badge: Int = 0) -> some View {
-        let on = page == p, n = DashPage.views.firstIndex(of: p).map { $0 + 1 }  // ⌘1–⌘4 for the dashboard pages
+        let on = page == p, n = DashPage.views.firstIndex(of: p).map { $0 + 1 }  // ⌘1–⌘4 come from the View menu
         return Button { page = p } label: {
             row(selected: on) {
                 icon(p.symbol, on: on)
@@ -1430,7 +1469,6 @@ struct Sidebar: View {
             }
         }
         .buttonStyle(.plain)
-        .commandDigit(n)
         .help(n.map { "\(p.title) (⌘\($0))" } ?? p.title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -1471,7 +1509,10 @@ struct Sidebar: View {
 
 struct DashboardView: View {
     @ObservedObject var model: DashModel
-    @State private var page = DashPage.overview
+    private var page: DashPage {  // kept in the model, so the View menu can switch pages
+        get { model.page }
+        nonmutating set { model.page = newValue }
+    }
     @State private var range = DashRange.d7  // view state, so the 60 s refresh never resets what the user picked
     @State private var daySort = [KeyPathComparator(\DashRow.date, order: .reverse)]
     @State private var hourSort = [KeyPathComparator(\HourRow.id)]
@@ -1480,15 +1521,33 @@ struct DashboardView: View {
     var body: some View {
         let s = model.store, x = dashData(s, range, now: model.now)
         HStack(spacing: 0) {
-            Sidebar(model: model, page: $page)
-                .frame(width: 240)
-                .padding(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 0))
+            if !model.sidebarHidden {
+                Sidebar(model: model, page: $model.page)
+                    .frame(width: 240)
+                    .padding(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 0))
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
             GeometryReader { g in detail(s, x, width: g.size.width) }
         }
+        .overlay(alignment: .topLeading) { sidebarToggle }  // outside the sidebar, so it stays in one place whether the sidebar shows or not
         .ignoresSafeArea()
         .background(Backdrop())
         .frame(minWidth: 780, minHeight: 560)
     }
+
+    /// Hides and shows the sidebar. Sits beside the window controls, vertically centred on them, as in Finder and Mail.
+    var sidebarToggle: some View {
+        let c = model.windowControls, hidden = model.sidebarHidden
+        return Button { model.toggleSidebar() } label: {
+            Image(systemName: "sidebar.left").font(.system(size: 14, weight: .medium)).frame(width: toggleSize, height: toggleSize).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .foregroundColor(.secondary)
+        .help(hidden ? "Show the sidebar (⌃⌘S)" : "Hide the sidebar (⌃⌘S)")
+        .accessibilityLabel(hidden ? "Show sidebar" : "Hide sidebar")
+        .padding(.leading, c.maxX + toggleGap).padding(.top, c.midY - toggleSize / 2)
+    }
+    let toggleSize: CGFloat = 28, toggleGap: CGFloat = 10
 
     // MARK: detail column
 
@@ -1510,9 +1569,12 @@ struct DashboardView: View {
                 .mask(LinearGradient(colors: [.black, .black, .black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))
                 .frame(height: top - 8)
                 .allowsHitTesting(false)
+            // With the sidebar hidden the header starts past the window controls and the sidebar toggle; the 1080 frame centres it on wide windows,
+            // so only the part of the indent that centring leaves uncovered is added.
+            let clear = model.windowControls.maxX + toggleGap + toggleSize + 12 - max(0, (width - 1080) / 2)
             pageHeader(x, twoRow: twoRow)
-                .padding(.top, 34)  // below the title bar, so nothing interactive sits where the window drags
-                .padding(.horizontal, 20)
+                .padding(.top, 34)  // inside the toolbar's tall title bar: clicks still reach the header's controls, and its empty glass drags the window
+                .padding(.leading, model.sidebarHidden ? max(20, clear) : 20).padding(.trailing, 20)
                 .frame(maxWidth: 1080)
         }
     }
@@ -1858,6 +1920,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var notifOK: Bool?  // nil until the permission prompt is answered
     var window: NSWindow?
     let dash = DashModel()
+    lazy var viewMenu = ViewMenu(dash)
     var icons: [String: NSImage] = [:]  // bundle id -> 16pt app icon
 
     override init() {
@@ -1884,6 +1947,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         sub.addItem(withTitle: "Quit \(brandName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         top.submenu = sub
         main.addItem(top)
+        main.addItem(viewMenu.item())
         NSApp.mainMenu = main
         let nc = UNUserNotificationCenter.current()
         nc.delegate = self
@@ -2308,6 +2372,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             win.title = brandName
             win.titleVisibility = .hidden  // the floating toolbar carries the name
             win.titlebarAppearsTransparent = true
+            // An empty unified toolbar makes the title bar taller and moves the window controls in from the corner, so they sit inside
+            // the floating sidebar's rounded corner instead of across its edge. It holds no items: the page header is the toolbar.
+            let bar = NSToolbar(identifier: "Dashboard")
+            bar.allowsUserCustomization = false
+            win.toolbar = bar
+            win.toolbarStyle = .unified
+            win.titlebarSeparatorStyle = .none
             win.isOpaque = false  // clear, so the page's vibrancy shows the desktop through the glass
             win.backgroundColor = .clear
             win.minSize = NSSize(width: 780, height: 560)
@@ -2321,6 +2392,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         NSApp.setActivationPolicy(.regular)  // a Dock icon only while the window is open
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        if let win = window { measureControls(win) }
+    }
+
+    /// Tells the dashboard where AppKit put the close, minimise and zoom buttons, so the sidebar toggle and the header line up with them on any macOS.
+    func measureControls(_ win: NSWindow) {
+        win.layoutIfNeeded()
+        guard let close = win.standardWindowButton(.closeButton), let zoom = win.standardWindowButton(.zoomButton), !close.isHidden else { return }
+        let r = close.convert(close.bounds, to: nil).union(zoom.convert(zoom.bounds, to: nil)), h = win.frame.height
+        let c = CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height)
+        if c != dash.windowControls { dash.windowControls = c }
     }
 
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
