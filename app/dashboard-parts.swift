@@ -9,6 +9,12 @@ final class DashModel: ObservableObject {
     @Published var lastRead: Date?  // last successful Screen Time read: drives "Updated …" and the stale warning
     @Published var issue: Issue?
     @Published var notificationsOff = false
+    @Published var page = DashPage.overview  // here rather than view state, so the View menu's ⌘1–⌘4 reach it
+    @Published var sidebarHidden = UserDefaults.standard.bool(forKey: "sidebarHidden") {
+        didSet { UserDefaults.standard.set(sidebarHidden, forKey: "sidebarHidden") }
+    }
+    /// The close, minimise and zoom buttons, in window points from the top left. The window reports where AppKit put them; this is the macOS 27 spot.
+    @Published var windowControls = CGRect(x: 19, y: 19, width: 60, height: 14)
     var icon: (String) -> NSImage? = { _ in nil }
     var refresh: () -> Void = {}
     var fix: (Fix) -> Void = { _ in }
@@ -18,6 +24,43 @@ final class DashModel: ObservableObject {
     var setCategory: (String, String) -> Void = { _, _ in }
     var setConfig: ((inout Config) -> Void) -> Void = { _ in }
     var exportCSV: () -> Void = {}
+
+    func toggleSidebar() {
+        let a: Animation? = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.25)
+        withAnimation(a) { sidebarHidden.toggle() }
+        announce(sidebarHidden ? "Sidebar hidden" : "Sidebar shown")
+    }
+}
+
+/// The dashboard's View menu: the sidebar, the pages and refresh, with their shortcuts.
+/// The shortcuts live here, not on the sidebar's buttons, so they still work while the sidebar is hidden.
+final class ViewMenu: NSObject, NSMenuItemValidation {
+    let model: DashModel
+    init(_ model: DashModel) { self.model = model }
+
+    func item() -> NSMenuItem {
+        let menu = NSMenu(title: "View"), top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: "Hide Sidebar", action: #selector(toggleSidebar), keyEquivalent: "s").keyEquivalentModifierMask = [.control, .command]
+        menu.addItem(.separator())
+        for (i, p) in DashPage.views.enumerated() {
+            menu.addItem(withTitle: p.title, action: #selector(show(_:)), keyEquivalent: "\(i + 1)").tag = i
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Refresh", action: #selector(refresh), keyEquivalent: "r")
+        for i in menu.items { i.target = self }
+        top.submenu = menu
+        return top
+    }
+
+    @objc func toggleSidebar() { model.toggleSidebar() }
+    @objc func show(_ i: NSMenuItem) { model.page = DashPage.views[i.tag] }
+    @objc func refresh() { model.refresh() }
+
+    func validateMenuItem(_ i: NSMenuItem) -> Bool {
+        if i.action == #selector(toggleSidebar) { i.title = model.sidebarHidden ? "Show Sidebar" : "Hide Sidebar" }
+        if i.action == #selector(show(_:)) { i.state = model.page == DashPage.views[i.tag] ? .on : .off }
+        return true
+    }
 }
 
 let hairline = Color.primary.opacity(0.08)
@@ -462,10 +505,5 @@ extension View {
     /// Glass push button on macOS 26 and later, a bordered one before.
     @ViewBuilder func glassButton() -> some View {
         if #available(macOS 26.0, *) { buttonStyle(.glass) } else { buttonStyle(.bordered) }
-    }
-
-    /// ⌘ and a digit, when there is one.
-    @ViewBuilder func commandDigit(_ n: Int?) -> some View {
-        if let n { keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command) } else { self }
     }
 }

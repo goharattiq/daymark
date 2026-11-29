@@ -22,6 +22,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     var notifOK: Bool?  // nil until the permission prompt is answered
     var window: NSWindow?
     let dash = DashModel()
+    lazy var viewMenu = ViewMenu(dash)
     var icons: [String: NSImage] = [:]  // bundle id -> 16pt app icon
     let readQueue = DispatchQueue(label: "com.goharattiq.screentimebar.read", qos: .utility)  // sqlite3 and the pipeline; results are applied on main
     var reading = false  // a read is in flight on readQueue
@@ -53,6 +54,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         sub.addItem(withTitle: "Quit \(brandName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         top.submenu = sub
         main.addItem(top)
+        main.addItem(viewMenu.item())
         NSApp.mainMenu = main
         let nc = UNUserNotificationCenter.current()
         nc.delegate = self
@@ -515,6 +517,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
             win.title = brandName
             win.titleVisibility = .hidden  // the floating toolbar carries the name
             win.titlebarAppearsTransparent = true
+            // An empty unified toolbar makes the title bar taller and moves the window controls in from the corner, so they sit inside
+            // the floating sidebar's rounded corner instead of across its edge. It holds no items: the page header is the toolbar.
+            let bar = NSToolbar(identifier: "Dashboard")
+            bar.allowsUserCustomization = false
+            win.toolbar = bar
+            win.toolbarStyle = .unified
+            win.titlebarSeparatorStyle = .none
             win.isOpaque = false  // clear, so the page's vibrancy shows the desktop through the glass
             win.backgroundColor = .clear
             win.minSize = NSSize(width: 780, height: 560)
@@ -528,6 +537,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         NSApp.setActivationPolicy(.regular)  // a Dock icon only while the window is open
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        if let win = window { measureControls(win) }
+    }
+
+    /// Tells the dashboard where AppKit put the close, minimise and zoom buttons, so the sidebar toggle and the header line up with them on any macOS.
+    func measureControls(_ win: NSWindow) {
+        win.layoutIfNeeded()
+        guard let close = win.standardWindowButton(.closeButton), let zoom = win.standardWindowButton(.zoomButton), !close.isHidden else { return }
+        let r = close.convert(close.bounds, to: nil).union(zoom.convert(zoom.bounds, to: nil)), h = win.frame.height
+        let c = CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height)
+        if c != dash.windowControls { dash.windowControls = c }
     }
 
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }

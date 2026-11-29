@@ -63,7 +63,7 @@ There's no account, no server and no network. Everything stays on your Mac.
 | 🏖️ **Pause & leave days** | Pause tracking for the rest of today, or mark leave days (from a week back to three weeks ahead). Leave days are left out of every figure. |
 | 📤 **CSV export** | One click puts your full history on the Desktop. |
 | 🩺 **Says what's wrong** | When Daymark can't read Screen Time, the menu and a banner on every dashboard page say why and offer the fix as a button. |
-| ♿ **Keyboard & VoiceOver** | ⌘1 to ⌘4 switch pages and ⌘R refreshes. VoiceOver reads chart columns, app rows and category pickers, and animations follow Reduce Motion. |
+| ♿ **Keyboard & VoiceOver** | ⌘1 to ⌘4 switch pages, ⌘R refreshes and ⌃⌘S hides the sidebar. VoiceOver reads chart columns, app rows and category pickers, and animations follow Reduce Motion. |
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
 
@@ -208,7 +208,7 @@ Open it from the menu with **Open Dashboard** (⌘D), or launch Daymark again fr
 </td></tr>
 </table>
 
-**Keyboard:** ⌘1 to ⌘4 switch between Overview, Apps, Activity and History. ⌘R refreshes. VoiceOver reads each chart column, each app with its category, and announces refreshes, pauses and exports.
+**Keyboard:** ⌘1 to ⌘4 switch between Overview, Apps, Activity and History. ⌘R refreshes. ⌃⌘S, or the sidebar button beside the window controls, hides the sidebar and shows it again; the dashboard remembers which. All of them are also in the View menu. VoiceOver reads each chart column, each app with its category, and announces refreshes, pauses and exports.
 
 **When something is wrong**, a banner at the top of every page says what happened and gives the fix as a button, such as **Open Full Disk Access settings**. The sidebar's "Updated" time turns into a "Not updated since" warning while Daymark can't read Screen Time, and a **Notifications are off** row appears under the alert controls when macOS blocks notifications.
 
