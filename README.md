@@ -23,6 +23,7 @@
 <img src="https://img.shields.io/badge/Liquid_Glass-macOS_26%2B-5AC8FA?style=flat-square" />
 <img src="https://img.shields.io/badge/WidgetKit-macOS_14%2B-FF9F0A?style=flat-square" />
 <img src="https://img.shields.io/badge/dependencies-none-2EA44F?style=flat-square" />
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license" /></a>
 <img src="https://img.shields.io/badge/data-stays_on_your_Mac-555555?style=flat-square" />
 <img src="https://img.shields.io/badge/self--check-built_in-0CA30C?style=flat-square" />
 <img src="https://img.shields.io/badge/light_%26_dark-supported-1A1A19?style=flat-square" />
@@ -367,5 +368,7 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 <div align="center">
 
 _Built with SwiftUI & AppKit · no servers, no accounts, just your Mac_
+
+Released under the [MIT License](LICENSE).
 
 </div>
