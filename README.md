@@ -23,6 +23,7 @@
 <img src="https://img.shields.io/badge/Liquid_Glass-macOS_26%2B-5AC8FA?style=flat-square" />
 <img src="https://img.shields.io/badge/WidgetKit-macOS_14%2B-FF9F0A?style=flat-square" />
 <img src="https://img.shields.io/badge/dependencies-none-2EA44F?style=flat-square" />
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license" /></a>
 <img src="https://img.shields.io/badge/data-stays_on_your_Mac-555555?style=flat-square" />
 <img src="https://img.shields.io/badge/self--check-built_in-0CA30C?style=flat-square" />
 <img src="https://img.shields.io/badge/light_%26_dark-supported-1A1A19?style=flat-square" />
@@ -98,7 +99,9 @@ flowchart LR
 
 ## 🚀 Ignition Sequence
 
-**Prerequisites** → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon · optional: a toolchain with the macOS 14 SDK (Xcode or Command Line Tools 15+) for the desktop widget; without it the app still builds, just without the widget
+**Download** → get `Daymark-x.y.zip` from the [latest release](https://github.com/goharattiq/daymark/releases/latest), unzip it and move Daymark.app to Applications. The build isn't notarized, so the first time macOS blocks it: open it once, then click **Open Anyway** in System Settings → Privacy & Security. Then grant access as below.
+
+**Or build it yourself.** Prerequisites → macOS 12+ · Xcode Command Line Tools (`xcode-select --install`) · optional: Xcode 26+ for the glass app icon · optional: a toolchain with the macOS 14 SDK (Xcode or Command Line Tools 15+) for the desktop widget; without it the app still builds, just without the widget
 
 ```bash
 # 1 ── Build: runs the self-check, bundles ~/Applications/Daymark.app, quits any running copy
@@ -163,7 +166,7 @@ Open it from the menu with **Open Dashboard** (⌘D), or launch Daymark again fr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-activity-dark.png">
-  <img alt="The Activity page: average minutes per hour of the day as a column chart peaking mid-afternoon, with the busiest hour named underneath and a sortable table by hour" src="docs/dashboard-activity-light.png">
+  <img alt="The Activity page: average minutes per hour of the day as a column chart peaking late morning, with the busiest hour named underneath and a sortable table by hour" src="docs/dashboard-activity-light.png">
 </picture>
 
 <p align="center"><b>Activity</b> · when in the day you work</p>
@@ -365,5 +368,7 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 <div align="center">
 
 _Built with SwiftUI & AppKit · no servers, no accounts, just your Mac_
+
+Released under the [MIT License](LICENSE).
 
 </div>
