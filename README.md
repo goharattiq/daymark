@@ -261,7 +261,7 @@ SIGN_ID="Apple Development: …" sh build.sh
 
 **🧪 Self-check only**
 ```bash
-swiftc -O main.swift snapshot.swift -o /tmp/Daymark
+swiftc -O app/*.swift snapshot.swift -o /tmp/Daymark
 /tmp/Daymark --test   # prints "ok"
 ```
 
@@ -305,6 +305,7 @@ swiftc -O main.swift snapshot.swift -o /tmp/Daymark
 | **Lag** | macOS writes usage a few minutes late, so totals can trail real time slightly. Break reminders use live input idle time instead, so they aren't affected. |
 | **Pause** | Pausing removes the paused time from today's totals from that moment on. The pause ends by itself at midnight, and it can't remove time that has already been counted. |
 | **Leave days** | Left out of the dashboard figures, streak, weekly target, notifications and CSV. The usage is still recorded, so un-marking a day brings it back. |
+| **Time zones** | Days and hours follow your Mac's current time zone. After a change, the last 7 days are counted again in the new zone, and because a stored day never shrinks, time near midnight can appear on both days. |
 
 </details>
 
@@ -352,11 +353,11 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 
 | File | Role |
 |---|---|
-| `main.swift` | The whole app: the Screen Time reader, the history store, the menu bar item and menu, and the SwiftUI dashboard. Also holds the `--test` self-check. |
+| `app/` | The app, one file per concern: `main.swift` (entry point and the `--test` and `--iconset` switches), `model.swift` (the history store and its Codable types), `pipeline.swift` (the Screen Time reader and the aggregation, plus the break reminder tick), `figures.swift` (the dashboard's figures, pure), `selftest.swift` (the `--test` self-check), `look.swift` (palette, symbols and the icon), `menu-header.swift` (the SwiftUI header of the menu), `issues.swift` (what is wrong and how to fix it), `dashboard-parts.swift` and `dashboard.swift` (the SwiftUI dashboard), and `controller.swift` (the menu bar item, the menu, refresh and notifications). |
 | `snapshot.swift` | The widget snapshot format and what the widget shows, compiled into the app and the widget. |
 | `widget.swift` | The WidgetKit extension: reads `widget.json` and draws the small widget. |
 | `build.sh` | Compiles, runs the self-check, compiles the icon and the widget, and bundles, signs and registers `Daymark.app`. |
-| `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `main.swift` draws, so keep the two in step. |
+| `AppIcon.icon` | The app icon as a layered Icon Composer document: the day's ring with an orange marker at its head. With Xcode 26 or later, `build.sh` compiles it, and macOS 26 and later render it as glass with dark, tinted and clear variants. Without Xcode the build uses the flat icon that `app/look.swift` draws, so keep the two in step. |
 | `docs/` | README images (captured from the app with made-up sample data), plus the design and plan for each feature. |
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:1D4FA8,50:2A78D6,100:4D9CF6&height=140&section=footer&text=Clock%20out%20on%20time%20%E2%8F%B1%EF%B8%8F&fontSize=26&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer" />
