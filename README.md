@@ -342,6 +342,7 @@ The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 - Your history carries over, because the data folder keeps its first name.
 - The app is at a new path, so grant Full Disk Access again and remove the old entry from the list.
 - If the old app opened at login, add Daymark to Login Items.
+- The bundle ID changed from `com.goharattiq.screentimebar` to `com.goharattiq.daymark`. `build.sh` copies the old settings over once. macOS sees a new app, so grant Full Disk Access and notifications again, and re-add the widget if it shows a blank tile.
 
 </details>
 

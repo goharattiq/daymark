@@ -41,6 +41,11 @@ fi
 
 # quit running copies (old names too): two instances would each rewrite history.js from their own memory
 for name in ScreenTimeBar Clocked Daymark; do pkill -x "$name" 2>/dev/null || true; done
+# the bundle ID was com.goharattiq.screentimebar until it became com.goharattiq.daymark: carry its settings (window frame, sidebar) over once
+OLD_ID=com.goharattiq.screentimebar NEW_ID=com.goharattiq.daymark
+if defaults read "$OLD_ID" >/dev/null 2>&1 && ! defaults read "$NEW_ID" >/dev/null 2>&1; then
+  defaults export "$OLD_ID" - | defaults import "$NEW_ID" - && echo "Settings: copied from $OLD_ID"
+fi
 rm -rf "$APP" "$HOME/Applications/Clocked.app" "$HOME/Applications/Screen Time Bar.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 mv "$TMP/Daymark" "$APP/Contents/MacOS/Daymark"
@@ -50,7 +55,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.goharattiq.screentimebar</string>
+  <key>CFBundleIdentifier</key><string>com.goharattiq.daymark</string>
   <key>CFBundleName</key><string>Daymark</string>
   <key>CFBundleDisplayName</key><string>Daymark</string>
   <key>CFBundleExecutable</key><string>Daymark</string>
@@ -77,7 +82,7 @@ if [ -n "$WIDGET" ]; then
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.goharattiq.screentimebar.widget</string>
+  <key>CFBundleIdentifier</key><string>com.goharattiq.daymark.widget</string>
   <key>CFBundleName</key><string>DaymarkWidget</string>
   <key>CFBundleDisplayName</key><string>Daymark</string>
   <key>CFBundleExecutable</key><string>DaymarkWidget</string>
