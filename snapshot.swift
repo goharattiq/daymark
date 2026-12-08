@@ -4,6 +4,10 @@ import Foundation
 
 let widgetKind = "DaymarkToday"
 let snapshotFile = "widget.json"
+/// The data folder under ~/Library/Application Support, shared by the app and the widget. build.sh grants the widget's sandbox
+/// read access to this same path, so change both together. Up to version 1.2 it was "Screen Time Bar"; the app moves it on launch.
+let dataFolder = "Daymark"
+let legacyDataFolder = "Screen Time Bar"
 
 /// A Gregorian calendar in the zone in effect now. It is always Gregorian, whatever calendar the user picked in System
 /// Settings (Buddhist, Japanese, Islamic ...): the keys stored in history.js are Gregorian "yyyy-MM-dd", and a user calendar

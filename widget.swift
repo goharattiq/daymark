@@ -16,7 +16,7 @@ let menuTime: DateFormatter = {
 }()
 
 func loadSnapshot() -> Snapshot? {
-    let path = realHome() + "/Library/Application Support/Screen Time Bar/" + snapshotFile
+    let path = realHome() + "/Library/Application Support/" + dataFolder + "/" + snapshotFile
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
     return decodeSnapshot(data)
 }

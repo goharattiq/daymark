@@ -6,8 +6,8 @@ let refreshSecs: TimeInterval = 60
 let tickSecs: TimeInterval = 30
 let idleGap: TimeInterval = 300  // 5 min without input or app usage = a break, ends a focus block
 let db = NSHomeDirectory() + "/Library/Application Support/Knowledge/knowledgeC.db"
-// never write inside the signed .app. Keeps the app's original name so existing history is still found after the rename
-let dataDir = NSHomeDirectory() + "/Library/Application Support/Screen Time Bar"
+// never write inside the signed .app. Set on first use: moves the folder from the app's first name if only that one exists
+let dataDir = resolveDataDir()
 let histPath = dataDir + "/history.js"  // our only store. JSON behind a JS prefix (from when an HTML page read it); kept so existing files still load
 let prefix = "window.HISTORY = "
 
@@ -62,6 +62,21 @@ struct Store: Codable {
         pauses = try c.decodeIfPresent([Pause].self, forKey: .pauses) ?? []
         pausedAt = try c.decodeIfPresent(Double.self, forKey: .pausedAt)
         leave = try c.decodeIfPresent([String].self, forKey: .leave) ?? []
+    }
+}
+
+/// Moves "Screen Time Bar" to "Daymark" once, keeping the history. If the move fails it keeps using the old folder, because
+/// starting from an empty new one would hide months of history that macOS can no longer re-read.
+func resolveDataDir() -> String {
+    let base = NSHomeDirectory() + "/Library/Application Support/"
+    let new = base + dataFolder, old = base + legacyDataFolder, fm = FileManager.default
+    guard !fm.fileExists(atPath: new), fm.fileExists(atPath: old) else { return new }
+    do {
+        try fm.moveItem(atPath: old, toPath: new)
+        return new
+    } catch {
+        NSLog("\(brandName): couldn't move \(old) to \(new), still using the old folder: \(error.localizedDescription)")
+        return old
     }
 }
 

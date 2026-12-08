@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds "Daymark.app" into ~/Applications (the app was called "Screen Time Bar", then "Clocked"; its history folder keeps the first name).
+# Builds "Daymark.app" into ~/Applications (the app was called "Screen Time Bar", then "Clocked"; on launch it moves its old
+# "Screen Time Bar" history folder to "Daymark").
 # ponytail: ad-hoc signed. A rebuild changes the signature, which can reset its Full Disk Access grant.
 # Set SIGN_ID to a stable codesigning identity to keep the grant across rebuilds.
 set -e
@@ -104,7 +105,7 @@ EOF
 <dict>
   <key>com.apple.security.app-sandbox</key><true/>
   <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
-  <array><string>/Library/Application Support/Screen Time Bar/</string></array>
+  <array><string>/Library/Application Support/Daymark/</string></array>  <!-- dataFolder in snapshot.swift -->
 </dict>
 </plist>
 EOF

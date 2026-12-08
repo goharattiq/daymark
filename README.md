@@ -303,7 +303,7 @@ swiftc -O app/*.swift snapshot.swift -o /tmp/Daymark
 | Topic | Detail |
 |-------|--------|
 | **Source** | `/app/usage` in `~/Library/Application Support/Knowledge/knowledgeC.db`. Overlapping records are clipped, so the per-app, per-hour and daily figures all add up to the same total. |
-| **History** | macOS only keeps about 4 weeks of Screen Time data, so Daymark saves daily totals and per-app detail to `~/Library/Application Support/Screen Time Bar/history.js`. Months of history build up while it runs. |
+| **History** | macOS only keeps about 4 weeks of Screen Time data, so Daymark saves daily totals and per-app detail to `~/Library/Application Support/Daymark/history.js`. Months of history build up while it runs. |
 | **Widget** | The app writes today's figures to `widget.json` in the same folder when they change. The widget is sandboxed, may only read that folder, and never counts forward on its own. |
 | **Lag** | macOS writes usage a few minutes late, so totals can trail real time slightly. Break reminders use live input idle time instead, so they aren't affected. |
 | **Pause** | Pausing removes the paused time from today's totals from that moment on. The pause ends by itself at midnight, and it can't remove time that has already been counted. |
@@ -322,7 +322,7 @@ swiftc -O app/*.swift snapshot.swift -o /tmp/Daymark
 - 🧩 **A partial day never clobbers detail.** The oldest day in the 7-day read window is incomplete, so its per-app detail only replaces stored detail when it's at least as complete.
 - ✂️ **Pauses are cut before aggregating.** The merge keeps the larger total, so paused time has to be removed first.
 - 📦 **Never write inside the signed `.app`.** All data lives in Application Support.
-- 🗂️ **Keep the `Screen Time Bar` folder name and the `window.HISTORY = ` prefix,** so existing history still loads.
+- 🗂️ **Keep the `window.HISTORY = ` prefix and the move from `Screen Time Bar` to `Daymark`,** so existing history still loads. If the move fails, the app keeps using the old folder rather than starting empty.
 - 🧱 **macOS 12 is the floor.** Put any newer API behind `#available` with a fallback, and compile with `-target …-macos12.0`.
 
 <img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/aqua.png" width="100%" alt="divider" />
@@ -343,7 +343,7 @@ swiftc -O app/*.swift snapshot.swift -o /tmp/Daymark
 The app is now called Daymark. It was Screen Time Bar first, then Clocked.
 
 - `build.sh` removes the old `Clocked.app` and `Screen Time Bar.app`.
-- Your history carries over, because the data folder keeps its first name.
+- Your history carries over. On first launch Daymark moves `~/Library/Application Support/Screen Time Bar` to `~/Library/Application Support/Daymark`.
 - The app is at a new path, so grant Full Disk Access again and remove the old entry from the list.
 - If the old app opened at login, add Daymark to Login Items.
 - The bundle ID changed from `com.goharattiq.screentimebar` to `com.goharattiq.daymark`. `build.sh` copies the old settings over once. macOS sees a new app, so grant Full Disk Access and notifications again, and re-add the widget if it shows a blank tile.
