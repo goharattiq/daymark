@@ -28,6 +28,9 @@ func selfTest() {
     check(s.days["d"] == 20010 && s.detail["d"]?.longest == 7, "fuller day replaces")
     let legacy = try? JSONDecoder().decode(Store.self, from: Data(#"{"updated":"x","days":{"2026-09-16":25165}}"#.utf8))
     check(legacy?.days["2026-09-16"] == 25165 && legacy?.config.goalHours == 8, "old history.js still loads")
+    // switching notifications on in System Settings must reach the app: every allowed status counts, undecided stays nil
+    check(notificationsAllowed(.authorized) == true && notificationsAllowed(.provisional) == true, "allowed notifications")
+    check(notificationsAllowed(.denied) == false && notificationsAllowed(.notDetermined) == nil, "denied / undecided notifications")
 
     var ps = Store()
     ps.pauses = [Pause(from: 100, to: 200)]

@@ -7,6 +7,16 @@ import WidgetKit
 
 final class Act { let f: () -> Void; init(_ f: @escaping () -> Void) { self.f = f } }
 
+/// The app's view of the user's notification setting: nil while undecided, so the first alert still asks.
+/// Provisional (quiet) and ephemeral delivery count as allowed.
+func notificationsAllowed(_ s: UNAuthorizationStatus) -> Bool? {
+    switch s {
+    case .notDetermined: return nil
+    case .denied: return false
+    default: return true
+    }
+}
+
 final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)  // strong ref, or it vanishes
     var store = Store()
@@ -89,6 +99,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
         }
     }
 
+    /// requestAuthorization answers once, at launch: re-read the real setting so switching notifications on (or off) in
+    /// System Settings reaches the menu, the dashboard banner and the reminders without a restart. Reading never prompts.
+    func recheckNotifications() {
+        UNUserNotificationCenter.current().getNotificationSettings { st in
+            guard let ok = notificationsAllowed(st.authorizationStatus) else { return }  // undecided: the launch request is still out
+            DispatchQueue.main.async {
+                guard ok != self.notifOK else { return }
+                self.notifOK = ok
+                self.render()
+            }
+        }
+    }
+
+    func applicationDidBecomeActive(_ n: Notification) { recheckNotifications() }  // e.g. opening the dashboard after System Settings
+
     func notify(_ title: String, _ body: String, category: String = "") {
         let c = UNMutableNotificationContent()
         c.title = title
@@ -139,6 +164,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUse
     /// Reads Screen Time on readQueue and applies the result on main. `done` runs after the render that shows the result.
     func refresh(then done: (() -> Void)? = nil) {
         if let done { afterRead.append(done) }
+        recheckNotifications()
         if let e = loadError {
             lastError = .history(e)
             render()
